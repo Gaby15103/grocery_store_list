@@ -240,7 +240,8 @@ export default function GroceryListScreen() {
                 newImageFile: imageFile,
                 shouldClearImage: clearImage,
                 groupId: effectiveGroupId,
-                typeId: resolvedTypeId
+                typeId: resolvedTypeId,
+                storeType: selectedStoreType
             });
             await applySort();
             closeEditModal();

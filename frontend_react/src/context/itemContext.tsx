@@ -38,6 +38,7 @@ interface ItemContextType {
         shouldClearImage?: boolean;
         groupId?: string;
         typeId: number;
+        storeType?: StoreType;
     }) => Promise<void>;
     syncFromSocket: (eventType: string, data: any) => void;
 }
