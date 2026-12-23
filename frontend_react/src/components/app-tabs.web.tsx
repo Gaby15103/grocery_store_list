@@ -14,6 +14,7 @@ import { ThemedText } from './themed-text';
 import { ThemedView } from './themed-view';
 
 import { Colors, MaxContentWidth, Spacing } from '@/constants/theme';
+import React, {ComponentRef, Ref} from "react";
 
 export default function AppTabs() {
   return (
@@ -33,23 +34,28 @@ export default function AppTabs() {
   );
 }
 
-export function TabButton({ children, isFocused, ...props }: TabTriggerSlotProps) {
+export function TabButton({ children, isFocused, ref, ...props }: TabTriggerSlotProps) {
   return (
-    <Pressable {...props} style={({ pressed }) => pressed && styles.pressed}>
-      <ThemedView
-        type={isFocused ? 'backgroundSelected' : 'backgroundElement'}
-        style={styles.tabButtonView}>
-        <ThemedText type="small" themeColor={isFocused ? 'text' : 'textSecondary'}>
-          {children}
-        </ThemedText>
-      </ThemedView>
-    </Pressable>
+      <Pressable
+          {...props}
+          ref={ref as Ref<ComponentRef<typeof Pressable>> | undefined}
+          style={({ pressed }) => [pressed && styles.pressed]}
+      >
+        <ThemedView
+            type={isFocused ? 'backgroundSelected' : 'backgroundElement'}
+            style={styles.tabButtonView}
+        >
+          <ThemedText type="small" themeColor={isFocused ? 'text' : 'textSecondary'}>
+            {children}
+          </ThemedText>
+        </ThemedView>
+      </Pressable>
   );
 }
 
 export function CustomTabList(props: TabListProps) {
   const scheme = useColorScheme();
-  const colors = Colors[scheme === 'unspecified' ? 'light' : scheme];
+  const colors = Colors[scheme === null ? 'light' : scheme];
 
   return (
     <View {...props} style={styles.tabListContainer}>

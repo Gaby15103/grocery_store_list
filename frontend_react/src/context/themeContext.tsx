@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { useColorScheme } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { logger } from '@/utils/logger';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
@@ -14,23 +15,19 @@ export interface ThemeContextType {
     isLoading: boolean;
 }
 
-// Helper pour injecter une touche de la couleur primaire dans un fond (Gris teinté)
-// Surtout efficace pour le mode sombre ou clair personnalisé
+
 function getTintedColor(hexColor: string, isDark: boolean, type: 'bg' | 'card' | 'input') {
-    // Si le HEX est invalide, on fallback sur du gris neutre standard
     if (!/^#([A-Fa-f0-9]{3}){1,2}$/.test(hexColor)) {
         if (isDark) return type === 'bg' ? '#121212' : type === 'card' ? '#1c1c1e' : '#2c2c2e';
         return type === 'bg' ? '#f6f6f6' : type === 'card' ? '#ffffff' : '#fafafa';
     }
 
-    // Convertir HEX en RVB
     let c = hexColor.substring(1);
     if (c.length === 3) c = c[0] + c[0] + c[1] + c[1] + c[2] + c[2];
     let r = parseInt(c.substring(0, 2), 16) / 255;
     let g = parseInt(c.substring(2, 4), 16) / 255;
     let b = parseInt(c.substring(4, 6), 16) / 255;
 
-    // Trouver la Teinte (Hue)
     let max = Math.max(r, g, b), min = Math.min(r, g, b);
     let h = 0;
     if (max !== min) {
@@ -44,18 +41,17 @@ function getTintedColor(hexColor: string, isDark: boolean, type: 'bg' | 'card' |
     }
     h = Math.round(h * 360);
 
-    // Génération des variations teintées (Faible saturation entre 4% et 12%)
     if (isDark) {
         switch (type) {
-            case 'bg':    return `hsl(${h}, 10%, 8%)`;   // Fond ultra sombre bleuté/teinté
-            case 'card':  return `hsl(${h}, 12%, 13%)`;  // Cartes légèrement plus claires
-            case 'input': return `hsl(${h}, 12%, 18%)`;  // Inputs encore un peu plus clairs
+            case 'bg':    return `hsl(${h}, 10%, 8%)`;
+            case 'card':  return `hsl(${h}, 12%, 13%)`;
+            case 'input': return `hsl(${h}, 12%, 18%)`;
         }
     } else {
         switch (type) {
-            case 'bg':    return `hsl(${h}, 12%, 96%)`;  // Fond clair teinté
-            case 'card':  return `hsl(${h}, 12%, 100%)`; // Blanc pur ou presque blanc teinté
-            case 'input': return `hsl(${h}, 8%, 93%)`;   // Input légèrement grisé-teinté
+            case 'bg':    return `hsl(${h}, 12%, 96%)`;
+            case 'card':  return `hsl(${h}, 12%, 100%)`;
+            case 'input': return `hsl(${h}, 8%, 93%)`;
         }
     }
 }
@@ -65,8 +61,9 @@ const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const systemColorScheme = useColorScheme();
     const [themeMode, setThemeModeState] = useState<ThemeMode>('system');
-    const [colorSeed, setColorSeedState] = useState<string>('#007AFF'); // Bleu par défaut
+    const [colorSeed, setColorSeedState] = useState<string>('#007AFF');
     const [isLoading, setIsLoading] = useState(true);
+    const log = logger.scope('ThemeCtx');
 
     useEffect(() => {
         const loadPreferences = async () => {
@@ -79,7 +76,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
                 if (savedTheme) setThemeModeState(savedTheme as ThemeMode);
                 if (savedColor) setColorSeedState(savedColor);
             } catch (e) {
-                console.error("Failed to load theme preferences", e);
+                log.error('Failed to load theme preferences', e);
             } finally {
                 setIsLoading(false);
             }
@@ -89,7 +86,6 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
     const isDark = themeMode === 'system' ? systemColorScheme === 'dark' : themeMode === 'dark';
 
-    // Génération dynamique des couleurs d'arrière-plan basées sur la graine (colorSeed)
     const dynamicBackground = getTintedColor(colorSeed, isDark, 'bg');
     const dynamicCard = getTintedColor(colorSeed, isDark, 'card');
     const dynamicInput = getTintedColor(colorSeed, isDark, 'input');
@@ -100,7 +96,6 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         card: dynamicCard,
         inputBg: dynamicInput,
 
-        // On conserve le reste en sémantique standard ajusté selon le mode
         text: isDark ? '#ffffff' : '#1c1c1e',
         subtext: isDark ? '#aeaeb2' : '#636366',
         muted: isDark ? '#636366' : '#8e8e93',
@@ -116,7 +111,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
             setThemeModeState(mode);
             await AsyncStorage.setItem('@user_theme', mode);
         } catch (e) {
-            console.error(e);
+            log.error('Failed to save theme mode', e);
         }
     };
 
@@ -125,7 +120,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
             setColorSeedState(color);
             await AsyncStorage.setItem('@user_color_seed', color);
         } catch (e) {
-            console.error(e);
+            log.error('Failed to save colorSeed', e);
         }
     };
 

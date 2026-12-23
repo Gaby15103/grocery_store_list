@@ -2,9 +2,11 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { authRepository } from '@/repositories/authRepository';
 import { User } from '@/types/models';
 // import messaging from '@react-native-firebase/messaging'; // Uncomment if using React Native Firebase Messaging
+import { logger } from '@/utils/logger';
 
 interface AuthContextType {
     isLoggedIn: boolean;
+    isHydrated: boolean;
     isLoading: boolean;
     userProfile: User | null;
     syncCode: string;
@@ -27,26 +29,44 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
+    const [isHydrated, setIsHydrated] = useState<boolean>(false);
     const [isLoading, setIsLoading] = useState<boolean>(false);
     const [userProfile, setUserProfile] = useState<User | null>(null);
     const [syncCode, setSyncCode] = useState<string>('Not Generated');
     const [pendingInvites, setPendingInvites] = useState<any[]>([]);
     const [recentContacts, setRecentContacts] = useState<string[]>([]);
+    const log = logger.scope('AuthCtx');
 
-    // Equivalent to the Flutter Constructor Initialization block
     useEffect(() => {
+        let active = true;
+
         const initializeAuth = async () => {
-            const loggedIn = await authRepository.isLoggedIn();
-            const code = await authRepository.getSyncCode();
+            try {
+                const loggedIn = await authRepository.isLoggedIn();
+                const code = await authRepository.getSyncCode();
 
-            setIsLoggedIn(loggedIn);
-            setSyncCode(code);
+                if (!active) return;
 
-            if (loggedIn) {
-                loadProfile();
+                setIsLoggedIn(loggedIn);
+                setSyncCode(code);
+
+                if (loggedIn) {
+                    await loadProfile();
+                }
+            } catch (e) {
+                log.error('initializeAuth:failed', e);
+            } finally {
+                if (active) {
+                    setIsHydrated(true);
+                }
             }
         };
+
         initializeAuth();
+
+        return () => {
+            active = false;
+        };
     }, []);
 
     const loadProfile = async () => {
@@ -54,7 +74,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const profile = await authRepository.fetchProfile();
             setUserProfile(profile);
         } catch (e) {
-            console.error("Could not fetch user profile:", e);
+            log.error('loadProfile:failed', e);
         }
     };
 
@@ -72,6 +92,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setIsLoading(false);
         }
     };
+
     const provisionNewUser = async (fName: string, lName: string, email: string, targetGroupId?: string, message?: string) => {
         setIsLoading(true);
         try {
@@ -79,7 +100,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         } finally {
             setIsLoading(false);
         }
-    }
+    };
 
     const updateProfile = async (firstName: string, lastName: string, email: string) => {
         setIsLoading(true);
@@ -112,14 +133,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         try {
             // If using native Firebase Messaging:
             // const token = await messaging().getToken();
-            const token = "mock-device-token-string";
-
-            if (token) {
-                await authRepository.saveToken(token);
-                console.log(`✅ FCM Token synced to DB for ${email}`);
-            }
+            // const token = "mock-device-token-string";
+            //
+            // if (token) {
+            //     await authRepository.saveToken(token);
+            //     log.info('fcmToken:synced', { email });
+            // }
         } catch (e) {
-            console.error("❌ Token sync failed:", e);
+            log.error('fcmToken:failed', e);
         }
     };
 
@@ -130,7 +151,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setPendingInvites(invites);
             setRecentContacts(contacts);
         } catch (e) {
-            console.error("Social sync failed:", e);
+            log.warn('socialSync:failed', e);
         }
     };
 
@@ -152,12 +173,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         try {
             await authRepository.acceptInvite(groupId, status);
 
-            // Inline filtering optimization replaces removeWhere mutable loops
             setPendingInvites(prev => prev.filter(invite => invite.groupId !== groupId));
 
             await refreshSocialData();
         } catch (e) {
-            console.error("Failed to respond to invitation:", e);
+            log.error('respondInvite:failed', { groupId, status, error: e });
             throw e;
         }
     };
@@ -175,6 +195,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         <AuthContext.Provider
             value={{
                 isLoggedIn,
+                isHydrated,
                 isLoading,
                 userProfile,
                 syncCode,

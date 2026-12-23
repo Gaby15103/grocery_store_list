@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState } from 'react';
 import { GroceryList } from '@/types/models';
 import {listRepository} from "@/repositories/ListRepository";
+import { logger } from '@/utils/logger';
 
 interface ListContextType {
     lists: GroceryList[];
@@ -19,21 +20,28 @@ export const ListProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const [lists, setLists] = useState<GroceryList[]>([]);
     const [isLoading, setIsLoading] = useState<boolean>(false);
     const [currentListId, setCurrentListId] = useState<string | null>(null);
+    const [loadError, setLoadError] = useState<string | null>(null);
+    const log = logger.scope('SocketCtx');
 
     /**
      * Fetch lists and sort them by descending creation date (newest first)
      */
     const loadLists = async (groupId: string, isShared: boolean) => {
         setIsLoading(true);
+        setLoadError(null);
+        log.debug('loadLists:start', { groupId, isShared });
         try {
             const refreshedLists = await listRepository.getLists(groupId, isShared);
-
-            // Mimics: b.createdAt.compareTo(a.createdAt)
             const sortedLists = [...refreshedLists].sort(
                 (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
             );
-
             setLists(sortedLists);
+            log.info('loadLists:ok', { groupId, count: sortedLists.length });
+        } catch (error: any) {
+            const status = error?.response?.status ?? error?.status;
+            const message = error?.response?.data?.message ?? error?.message ?? 'Failed to load lists';
+            log.error('loadLists:failed', { groupId, isShared, status, message, error });
+            setLoadError(status ? `(${status}) ${message}` : message);
         } finally {
             setIsLoading(false);
         }
@@ -63,9 +71,9 @@ export const ListProvider: React.FC<{ children: React.ReactNode }> = ({ children
             await loadLists(groupId, isShared);
 
             return newList.id;
-        } catch (e) {
-            console.error("Archive Error:", e);
-            throw e;
+        } catch (error) {
+            log.error('archiveList:failed', { listId, groupId, isShared, error });
+            throw error;
         } finally {
             setIsLoading(false);
         }

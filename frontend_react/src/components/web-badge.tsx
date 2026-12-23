@@ -6,6 +6,7 @@ import { ThemedText } from './themed-text';
 import { ThemedView } from './themed-view';
 
 import { Spacing } from '@/constants/theme';
+import React from "react";
 
 export function WebBadge() {
   const scheme = useColorScheme();

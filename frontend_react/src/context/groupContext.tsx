@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { groupRepository } from '@/repositories/groupRepository';
 import { GroceryGroup } from '@/types/models';
 import { socketService } from '@/services/socketService';
+import { logger } from '@/utils/logger';
 
 interface GroupContextType {
     groups: GroceryGroup[];
@@ -19,21 +20,29 @@ interface GroupContextType {
 const GroupContext = createContext<GroupContextType | undefined>(undefined);
 
 export const GroupProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+    const [isInitialized, setIsInitialized] = useState<boolean>(false);
     const [groups, setGroups] = useState<GroceryGroup[]>([]);
     const [activeGroupId, setActiveGroupId] = useState<string>('default');
     const [isLoading, setIsLoading] = useState<boolean>(false);
+    const log = logger.scope('GroupCtx');
 
     useEffect(() => {
         const initializeGroups = async () => {
-            await groupRepository.refreshGroups();
-            const cachedGroups = await groupRepository.getCachedGroups();
-            const activeId = await groupRepository.getActiveGroupId();
+            try {
+                await groupRepository.refreshGroups();
+                const cachedGroups = await groupRepository.getCachedGroups();
+                const activeId = await groupRepository.getActiveGroupId();
 
-            setGroups(cachedGroups);
-            setActiveGroupId(activeId);
+                setGroups(cachedGroups);
+                if (activeId) {
+                    setActiveGroupId(activeId);
+                }
 
-            if (activeId && activeId !== 'default') {
-                socketService.joinGroup(activeId);
+                if (activeId && activeId !== 'default') {
+                    socketService.joinGroup(activeId);
+                }
+            } finally {
+                setIsInitialized(true);
             }
         };
 
@@ -42,7 +51,12 @@ export const GroupProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const isCurrentGroupShared = (() => {
         const currentGroup = groups.find(g => g.id === activeGroupId);
-        console.log('currentGroup', currentGroup);
+        log.dedupe(
+            `group:${activeGroupId}:${currentGroup?.isShared ?? 'none'}`,
+            2000,
+            'currentGroup snapshot',
+            currentGroup ?? null
+        );
         return currentGroup ? currentGroup.isShared : false;
     })();
 
@@ -66,6 +80,7 @@ export const GroupProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         await groupRepository.saveActiveGroupId(id);
         setActiveGroupId(id);
         socketService.joinGroup(id);
+        log.info('changeActiveGroup', { id, wasInitialized: isInitialized });
     };
 
     const makeGroupPublic = async (id: string) => {
@@ -84,7 +99,7 @@ export const GroupProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const handleShareAction = (group: GroceryGroup) => {
         if (group.isShared) {
             // Trigger intended context layer when your invitations system hooks up
-            console.log("Opening share panel for group:", group.id);
+            log.debug('shareAction', { groupId: group.id, isShared: group.isShared });
         } else {
             makeGroupPublic(group.id);
         }

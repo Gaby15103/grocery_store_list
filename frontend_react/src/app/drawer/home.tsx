@@ -1,4 +1,4 @@
-import React from 'react';
+import React, {useEffect} from 'react';
 import {View, Text, StyleSheet, ScrollView, TouchableOpacity, FlatList} from 'react-native';
 import {useRouter} from 'expo-router';
 import * as Linking from 'expo-linking';
@@ -8,6 +8,7 @@ import {useGroups} from "@/context/groupContext";
 import {useAuth} from "@/context/authContext";
 import {useTheme} from "@/context/themeContext";
 import {GroceryGroup} from "@/types/models";
+import { logger } from '@/utils/logger';
 
 import { useLayoutAction } from './_layout';
 
@@ -18,16 +19,22 @@ export default function HomeScreen() {
     const {isLoggedIn, userProfile, refreshSocialData} = useAuth();
     const {colors} = useTheme();
     const router = useRouter();
+    const log = logger.scope('HomeView');
+
+    useEffect(() => {
+        log.info('mount', { groupsCount: groups.length, isLoggedIn });
+    }, []);
 
     const launchRecipeSite = async () => {
         try {
             await Linking.openURL('https://recipes.gaby15103.org/recipes');
         } catch (error) {
-            console.error("Error: Could not launch recipe site", error);
+            log.error("[home]: Could not launch recipe site: ",error);
         }
     };
 
     const handleGroupPress = async (groupId: string) => {
+        log.info("Pressed group : ", groupId);
         await changeActiveGroup(groupId);
         router.push({pathname: '/drawer/list_selection', params: {groupId}});
     };

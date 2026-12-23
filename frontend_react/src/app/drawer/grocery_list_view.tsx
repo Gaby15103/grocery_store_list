@@ -1,21 +1,19 @@
-import React, {useState, useEffect, useRef} from 'react';
+import React, {useEffect, useState} from 'react';
 import {
-    View,
-    Text,
-    StyleSheet,
-    FlatList,
     ActivityIndicator,
-    TouchableOpacity,
-    Modal,
-    TextInput,
+    FlatList,
     Image,
-    Alert,
     KeyboardAvoidingView,
+    Modal,
     Platform,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
     TouchableWithoutFeedback,
-    Keyboard
+    View
 } from 'react-native';
-import {useLocalSearchParams, useRouter, Stack} from 'expo-router';
+import {Stack, useLocalSearchParams, useRouter} from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import {Ionicons} from '@expo/vector-icons';
 
@@ -23,21 +21,16 @@ import {useItems} from "@/context/itemContext";
 import {useGroups} from "@/context/groupContext";
 import {useLists} from "@/context/listContext";
 import {useTheme} from "@/context/themeContext";
-import {GroceryItem, GroceryList, ItemStatus, Type} from "@/types/models";
+import {GroceryItem, ItemStatus, Type} from "@/types/models";
 import CustomAlert, {AlertButton} from "@/components/CustomAlert";
 import {CONFIG} from '@/config/constants';
 import {useSocketEvent} from "@/context/socketContext";
-import {
-    Select,
-    SelectContent,
-    SelectGroup,
-    SelectItem,
-    SelectLabel,
-    SelectTrigger,
-    SelectValue
-} from "@/components/ui/select";
 import CustomDropdown from "@/components/CustomDropdown";
 import {FilePayload} from "@/repositories/itemRepository";
+import {logger} from '@/utils/logger';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+const SORT_STORAGE_KEY = 'grocery_list_sort_prefs';
 
 export default function GroceryListScreen() {
     const {sessionId, refreshKey} = useLocalSearchParams<{ sessionId: string, refreshKey: string }>();
@@ -76,7 +69,8 @@ export default function GroceryListScreen() {
     const [selectedImageName, setSelectedImageName] = useState<string | null>(null);
     const [selectedImageType, setSelectedImageType] = useState<string | null>(null);
     const [clearImage, setClearImage] = useState(false);
-    const [selectedType, setSelectedType] = useState<Type>(itemTypes[0])
+    const [selectedType, setSelectedType] = useState<Type | null>(null);
+    const log = logger.scope('GroceryListView');
 
 
     const [alertConfig, setAlertConfig] = useState<{
@@ -106,34 +100,81 @@ export default function GroceryListScreen() {
 
 
     useEffect(() => {
-        if (!sessionId) return;
+        if (!sessionId) {
+            setOpenedList(null);
+            return;
+        }
         setOpenedList(sessionId);
         loadItems(sessionId, effectiveGroupId);
         loadTypes();
 
         return () => {
-            if (!sessionId) {
-                setOpenedList(null);
-            }
+            setOpenedList(null);
         };
     }, [sessionId, effectiveGroupId, refreshKey]);
 
+    useEffect(() => {
+        let active = true;
+
+        const loadSavedSort = async () => {
+            try {
+                const raw = await AsyncStorage.getItem(SORT_STORAGE_KEY);
+                if (!raw || !active) return;
+
+                const saved = JSON.parse(raw) as {
+                    sortType?: typeof currentSort;
+                    isInverse?: boolean;
+                };
+
+                if (saved.sortType) {
+                    setSort(saved.sortType, Boolean(saved.isInverse));
+                }
+            } catch (e) {
+                log.warn('loadSavedSort:failed', e);
+            }
+        };
+
+        loadSavedSort();
+        return () => {
+            active = false;
+        };
+    }, []);
+
+    const updateSort = (sortType: typeof currentSort, inverse: boolean) => {
+        setSort(sortType, inverse);
+        AsyncStorage.setItem(
+            SORT_STORAGE_KEY,
+            JSON.stringify({sortType, isInverse: inverse})
+        ).catch((e) => log.warn('saveSort:failed', e));
+    };
+
     useSocketEvent('item_added', (item: GroceryItem) => {
         if (item.listId === sessionId) {
+            log.debug("[grocery_list_view] item added : ", item)
             loadItems(sessionId, effectiveGroupId);
         }
     });
     useSocketEvent('item_deleted', (item: { id: string; name: string; listId: string }) => {
         if (item.listId === sessionId) {
-            console.log('item_deleted', item);
+            log.debug("[grocery_list_view] item deleted : ", item)
             loadItems(sessionId, effectiveGroupId);
         }
     });
     useSocketEvent('item_updated', (item: GroceryItem) => {
         if (item.listId === sessionId) {
+            log.debug("[grocery_list_view] item updated : ", item)
             loadItems(sessionId, effectiveGroupId);
         }
     });
+
+    const buildImagePayload = (): FilePayload | undefined => {
+        if (!selectedImage) return undefined;
+        return {
+            uri: selectedImage,
+            name: selectedImageName ?? `photo_${Date.now()}.jpg`,
+            type: selectedImageType ?? 'image/jpeg',
+        };
+    };
 
     const pickImage = async (useCamera: boolean) => {
         const permissionResult = useCamera
@@ -144,7 +185,7 @@ export default function GroceryListScreen() {
             triggerAlert(
                 "Accès refusé",
                 "L'accès à l'appareil photo ou à la galerie est requis pour joindre des images.",
-                [{text: 'Ok', style: 'Annuler', onPress: closeAlert}]);
+                [{text: 'Ok', style: 'default', onPress: closeAlert}]);
             return;
         }
 
@@ -153,9 +194,10 @@ export default function GroceryListScreen() {
             : ImagePicker.launchImageLibraryAsync({quality: 0.5}));
 
         if (!result.canceled && result.assets?.[0]) {
-            setSelectedImage(result.assets[0].uri);
-            setSelectedImageName(result.assets[0].fileName)
-            setSelectedImageType(result.assets[0].type)
+            const asset = result.assets[0];
+            setSelectedImage(asset.uri);
+            setSelectedImageName(asset.fileName ?? null);
+            setSelectedImageType(asset.mimeType ?? asset.type ?? null);
             setClearImage(false);
         }
     };
@@ -163,9 +205,10 @@ export default function GroceryListScreen() {
     // Save mutations
     const handleSaveNewItem = async () => {
         if (!itemName.trim() || !sessionId) return;
-        const imageFile = selectedImage
-            ? { uri: selectedImage, name: selectedImageName, type: selectedImageType }
-            : undefined;
+        const resolvedTypeId = selectedType?.id ?? itemTypes[0]?.id;
+        if (!resolvedTypeId) return;
+
+        const imageFile = buildImagePayload();
         try {
             await addItem({
                 name: itemName.trim(),
@@ -173,19 +216,20 @@ export default function GroceryListScreen() {
                 groupId: effectiveGroupId,
                 note: itemNote.trim(),
                 imageFile: imageFile,
-                typeId: selectedType.id
+                typeId: resolvedTypeId
             });
             closeAddModal();
         } catch (e) {
-            console.error("Error adding item:", e);
+            log.error("[grocery_list_view] error while adding item: ", e)
         }
     };
 
     const handleUpdateItem = async () => {
         if (!selectedItem || !itemName.trim()) return;
-        const imageFile = selectedImage
-            ? { uri: selectedImage, name: selectedImageName, type: selectedImageType }
-            : undefined;
+        const resolvedTypeId = selectedType?.id ?? selectedItem.type?.id ?? itemTypes[0]?.id;
+        if (!resolvedTypeId) return;
+
+        const imageFile = buildImagePayload();
         try {
             await updateItemDetails({
                 item: selectedItem,
@@ -194,11 +238,11 @@ export default function GroceryListScreen() {
                 newImageFile: imageFile,
                 shouldClearImage: clearImage,
                 groupId: effectiveGroupId,
-                typeId: selectedType.id
+                typeId: resolvedTypeId
             });
             closeEditModal();
         } catch (e) {
-            console.error("Error updating item:", e);
+            log.error("[grocery_list_view] error while updating item: ", e)
         }
     };
 
@@ -225,7 +269,7 @@ export default function GroceryListScreen() {
                         const finalName = `Liste du ${formattedDate}`;
                         try {
                             closeAlert();
-                            const nextListId = await archiveList(currentListId, finalName, effectiveGroupId, isCurrentGroupShared);
+                            const nextListId = await archiveList(currentListId ?? sessionId, finalName, effectiveGroupId, isCurrentGroupShared);
 
                             if (nextListId) {
                                 router.replace({
@@ -245,21 +289,26 @@ export default function GroceryListScreen() {
         );
     };
 
+    const resetImageState = () => {
+        setSelectedImage(null);
+        setSelectedImageName(null);
+        setSelectedImageType(null);
+        setClearImage(false);
+    };
+
     const openAddModal = () => {
         setItemName('');
         setItemNote('');
-        setSelectedImage(null);
-        setClearImage(false);
-        setSelectedType(itemTypes[0]);
+        resetImageState();
+        setSelectedType(itemTypes[0] ?? null);
         setAddModalVisible(true);
     };
 
     const closeAddModal = () => {
         setItemName('');
         setItemNote('');
-        setSelectedImage(null);
-        setClearImage(false);
-        setSelectedType(itemTypes[0]);
+        resetImageState();
+        setSelectedType(itemTypes[0] ?? null);
         setAddModalVisible(false);
     };
 
@@ -268,8 +317,10 @@ export default function GroceryListScreen() {
         setItemName(item.name);
         setItemNote(item.note || '');
         setSelectedImage(item.imagePath || null);
+        setSelectedImageName(null);
+        setSelectedImageType(null);
         setClearImage(false);
-        setSelectedType(item.type);
+        setSelectedType(item.type ?? null);
         setEditModalVisible(true);
     };
 
@@ -277,11 +328,12 @@ export default function GroceryListScreen() {
         setSelectedItem(null);
         setItemName('');
         setItemNote('');
-        setSelectedImage(null);
-        setClearImage(false);
+        resetImageState();
         setSelectedType(null);
         setEditModalVisible(false);
-        loadItems(sessionId, effectiveGroupId);
+        if (sessionId) {
+            loadItems(sessionId, effectiveGroupId);
+        }
         setSort(currentSort, !isInverse);
     };
 
@@ -320,10 +372,16 @@ export default function GroceryListScreen() {
                     ),
                     headerLeft: () => (
                         <TouchableOpacity
-                            onPress={() => router.replace({
-                                pathname: '/drawer/list_selection',
-                                params: {groupId: activeGroupId}
-                            })}
+                            onPress={() => {
+                                const targetGroupId =
+                                    activeGroupId && activeGroupId !== 'default'
+                                        ? activeGroupId
+                                        : undefined;
+                                router.replace({
+                                    pathname: '/drawer/list_selection',
+                                    params: targetGroupId ? {groupId: targetGroupId} : {}
+                                });
+                            }}
                             style={{marginLeft: 16, marginRight: 5}}
                         >
                             <Ionicons
@@ -340,6 +398,7 @@ export default function GroceryListScreen() {
 
             <FlatList
                 data={currentItems}
+                contentContainerStyle={{paddingBottom: 180}}
                 keyExtractor={(item) => item.id?.toString() || `${item.name}-${item.createdAt}`}
                 ItemSeparatorComponent={() => <View style={[styles.separator, {backgroundColor: colors.border}]}/>}
                 ListEmptyComponent={() => !isLoading ? (
@@ -381,7 +440,7 @@ export default function GroceryListScreen() {
                     <View style={[styles.bottomSheet, {backgroundColor: colors.card}]}>
                         <View style={styles.sheetRow}>
                             <Text style={{color: colors.text, fontSize: 16}}>Ordre inverse</Text>
-                            <TouchableOpacity onPress={() => setSort(currentSort, !isInverse)}>
+                            <TouchableOpacity onPress={() => updateSort(currentSort, !isInverse)}>
                                 <Ionicons name={isInverse ? "checkbox" : "square-outline"} size={24}
                                           color={colors.primary}/>
                             </TouchableOpacity>
@@ -399,7 +458,7 @@ export default function GroceryListScreen() {
                                 key={sortOpt.type}
                                 style={styles.sheetOption}
                                 onPress={() => {
-                                    setSort(sortOpt.type, isInverse);
+                                    updateSort(sortOpt.type, isInverse);
                                     setSortSheetVisible(false);
                                 }}
                             >
@@ -423,14 +482,14 @@ export default function GroceryListScreen() {
             >
                 <View style={styles.modalOverlay}>
                     <TouchableWithoutFeedback onPress={addModalVisible ? closeAddModal : closeEditModal}>
-                        <View style={StyleSheet.absoluteFill} />
+                        <View style={StyleSheet.absoluteFill}/>
                     </TouchableWithoutFeedback>
 
                     <KeyboardAvoidingView
                         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
                         style={{width: '100%', alignItems: 'center'}}
                     >
-                        <TouchableOpacity activeOpacity={1} style={[styles.dialogCard, {
+                        <View style={[styles.dialogCard, {
                             backgroundColor: colors.card,
                             borderColor: colors.border
                         }]}>
@@ -472,12 +531,12 @@ export default function GroceryListScreen() {
                                     </TouchableOpacity>
                                 </View>
                             )}
-                            <View style={{ zIndex: 5000, position: 'relative' }}>
+                            <View style={{zIndex: 5000, position: 'relative'}}>
                                 <CustomDropdown
                                     data={itemTypes}
                                     defaultValue={selectedType}
                                     getLabel={(item) => item.name}
-                                    getValue={(item) => item.id}
+                                    getValue={(item) => item.id ?? ''}
                                     onSelect={(item) => setSelectedType(item)}
                                     colors={colors}
                                 />
@@ -517,7 +576,7 @@ export default function GroceryListScreen() {
                                     </Text>
                                 </TouchableOpacity>
                             </View>
-                        </TouchableOpacity>
+                        </View>
                     </KeyboardAvoidingView>
                 </View>
 
@@ -562,7 +621,7 @@ function ItemRow({
 
     const mainRowLayout = (
         <View style={styles.itemRowInner}>
-            {item.id === -1 ? (
+            {String(item.id) === '-1' ? (
                 <ActivityIndicator size="small" color={colors.primary} style={{marginRight: 12}}/>
             ) : isDiscarded ? (
                 <Ionicons name="trash-bin-outline" size={22} color="#f97316" style={{marginRight: 12}}/>

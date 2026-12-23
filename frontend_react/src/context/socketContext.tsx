@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, ReactNode } from 'react';
 import { socketService, SocketEventListener, SocketEventPayloads, ValidEvents } from "@/services/socketService";
+import { logger } from '@/utils/logger';
 
 interface SocketContextType {
     joinGroup: (groupId: string) => void;
@@ -14,12 +15,14 @@ interface SocketProviderProps {
 }
 
 export const SocketProvider = ({ children, userEmail }: SocketProviderProps) => {
+    const log = logger.scope('SocketCtx');
     useEffect(() => {
         if (userEmail) {
+            log.info('connect', { userEmail });
             socketService.connect(userEmail);
         }
-
         return () => {
+            log.info('disconnect');
             socketService.disconnect();
         };
     }, [userEmail]);
@@ -51,6 +54,7 @@ export function useSocketEvent<E extends ValidEvents>(
     targetEvent: E,
     callback: (data: SocketEventPayloads[E]) => void
 ) {
+    const hookLog = logger.scope('SocketEvent');
     const { subscribeToEvents } = useSocket();
 
     const savedCallback = React.useRef(callback);
@@ -62,14 +66,14 @@ export function useSocketEvent<E extends ValidEvents>(
     useEffect(() => {
         const handleIncomingPayload = (event: ValidEvents, data: any) => {
             if (event === targetEvent) {
-                console.log(`🎯 HOOK MATCHED! Event "${event}" is being sent to your component. \n dat ${JSON.stringify(data)}`);
+                hookLog.debug('matched', { event, data });
                 savedCallback.current(data as SocketEventPayloads[E]);
             }
         };
 
         const unsubscribe = subscribeToEvents(handleIncomingPayload);
         return () => {
-            console.log(`🔌 Unsubscribing hook from event: ${targetEvent}`);
+            hookLog.debug('unsubscribe', { targetEvent });
             unsubscribe();
         };
     }, [targetEvent, subscribeToEvents]); // Removed callback from dependencies safely

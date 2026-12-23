@@ -11,47 +11,99 @@ import {ThemeProvider} from "@/context/themeContext";
 import {PortalHost} from '@rn-primitives/portal';
 import {ItemProvider} from "@/context/itemContext";
 import {SocketProvider} from "@/context/socketContext";
+import {logger} from "@/utils/logger";
 
 function AppLifecycleObserver() {
     const {loadGroups} = useGroups();
-    const {syncTokenWithServer, isLoggedIn, isLoading, userProfile} = useAuth();
+    const { syncTokenWithServer, isLoggedIn, isHydrated, userProfile } = useAuth();
     const appState = useRef(AppState.currentState);
     const router = useRouter();
     const segments = useSegments();
+    const didRedirectRef = useRef<string | null>(null);
+    const log = logger.scope('AppLifeCycleObserver');
 
-    // 1. Structural Navigation Guard (Auth Gate)
+
     useEffect(() => {
-        if (isLoading) return;
+        log.debug('eval', { isHydrated, isLoggedIn, segments: segments.join('/') });
+        if (!isHydrated) return;
 
-        // Determine if user is currently trying to view setup screen
         const inAuthGroup = segments[0] === 'setup';
 
         if (!isLoggedIn && !inAuthGroup) {
-            router.replace('/setup');
+            if (didRedirectRef.current !== '/setup') {
+                didRedirectRef.current = '/setup';
+                log.warn('Redirecting to /setup because isLoggedIn=false', {
+                    segments: segments.join('/'),
+                });
+                router.replace('/setup');
+            }
         } else if (isLoggedIn && inAuthGroup) {
-            router.replace('/drawer/home');
+            if (didRedirectRef.current !== '/drawer/home') {
+                didRedirectRef.current = '/drawer/home';
+                log.info('Redirecting to /drawer/home because already logged in');
+                router.replace('/drawer/home');
+            }
+        } else {
+            didRedirectRef.current = null;
         }
-    }, [isLoggedIn, isLoading, segments]);
+    }, [isLoggedIn, isHydrated, segments, router]);
 
-    // 2. Resource Lifecycle hooks
+    const wasConnectedRef = useRef<boolean | null>(null);
+    const lastGroupSyncRef = useRef<number>(0);
+    const groupSyncInFlightRef = useRef<Promise<void> | null>(null);
+
+    const triggerGroupSync = async (reason: 'netinfo-reconnect' | 'appstate-active' | 'auth-init') => {
+        const now = Date.now();
+        if (groupSyncInFlightRef.current) return groupSyncInFlightRef.current;
+        if (now - lastGroupSyncRef.current < 1500) {
+            log.debug('groupSync:skipped-cooldown', { reason });
+            return;
+        }
+
+        lastGroupSyncRef.current = now;
+        log.debug('groupSync:start', { reason });
+
+        const promise = Promise.resolve(loadGroups())
+            .catch((err) => log.error('groupSync:failed', { reason, err }))
+            .finally(() => {
+                groupSyncInFlightRef.current = null;
+            });
+
+        groupSyncInFlightRef.current = promise;
+        return promise;
+    };
+
     useEffect(() => {
         if (!isLoggedIn) return;
 
         syncTokenWithServer();
 
         const unsubscribeNet = NetInfo.addEventListener((state) => {
-            if (state.isConnected && state.type !== 'none') {
-                console.log('🌐 Internet restored.');
-                loadGroups();
+            const isOnline = Boolean(state.isConnected && state.type !== 'none' && state.isInternetReachable !== false);
+            const wasOnline = wasConnectedRef.current;
+            wasConnectedRef.current = isOnline;
+
+            log.debug('netinfo:state', {
+                isOnline,
+                wasOnline,
+                type: state.type,
+                isInternetReachable: state.isInternetReachable,
+            });
+
+            if (isOnline && wasOnline === false) {
+                log.info('netinfo:restored');
+                void triggerGroupSync('netinfo-reconnect');
             }
         });
 
         const handleAppStateChange = (nextAppState: AppStateStatus) => {
-            if (appState.current.match(/inactive|background/) && nextAppState === 'active' && isLoggedIn) {
-                console.log('App resumed: reloading group collections');
-                loadGroups();
-            }
+            const prevState = appState.current;
             appState.current = nextAppState;
+
+            if (prevState.match(/inactive|background/) && nextAppState === 'active') {
+                log.info('appstate:resumed', { from: prevState });
+                void triggerGroupSync('appstate-active');
+            }
         };
 
         const subscription = AppState.addEventListener('change', handleAppStateChange);
@@ -75,7 +127,10 @@ export default function RootLayout() {
 function AuthenticatedAppContent() {
     const { userProfile, isLoggedIn } = useAuth();
 
-    const activeEmail = isLoggedIn ? userProfile?.email : null;
+    const activeEmail = React.useMemo(
+        () => (isLoggedIn ? userProfile?.email?.trim() || null : null),
+        [isLoggedIn, userProfile?.email]
+    );
 
     return (
         <SocketProvider userEmail={activeEmail || null}>

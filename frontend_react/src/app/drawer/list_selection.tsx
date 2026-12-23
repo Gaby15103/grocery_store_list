@@ -22,6 +22,7 @@ import { useTheme } from "@/context/themeContext";
 import {AntDesign, Ionicons} from "@expo/vector-icons";
 import { useAuth } from "@/context/authContext";
 import {useSocketEvent} from "@/context/socketContext";
+import { logger } from '@/utils/logger';
 
 export default function ListSelectionScreen() {
     const { groupId, refreshKey } = useLocalSearchParams<{ groupId: string; refreshKey: string }>();
@@ -46,24 +47,29 @@ export default function ListSelectionScreen() {
     }).format(date);
     const [newListName, setNewListName] = useState(`Liste du ${formattedDate}`);
     const [isCreatingList, setIsCreatingList] = useState(false);
+    const log = logger.scope('ListSelection');
 
 
 
     useEffect(() => {
-        if (groupId) {
+        if (groupId && groupId !== 'default') {
             lastLoadedGroupId.current = groupId;
-            loadLists(groupId, true);
+            loadLists(groupId, isCurrentGroupShared).catch((err) => {
+                log.error("[list_selection] loadLists failed: ",err);
+            });
         }
         return () => {
             if (!groupId) {
                 lastLoadedGroupId.current = null;
             }
         };
-    }, [groupId, refreshKey]);
+    }, [groupId, refreshKey, isCurrentGroupShared]);
 
     useSocketEvent('list_created', (list: GroceryList) => {
-        if (list.groupId === groupId ) {
-            lists.push(list);
+        if (list.groupId === groupId) {
+            loadLists(groupId, isCurrentGroupShared).catch((err) => {
+                log.error("[list_selection] socket refresh failed: ",err);
+            });
         }
     });
 

@@ -5,6 +5,7 @@ import {syncManager} from "@/services/syncManager";
 import * as FileSystem from 'expo-file-system';
 import { File } from 'expo-file-system';
 import { fetch as expoFetch } from 'expo/fetch';
+import { logger } from '@/utils/logger';
 
 const BASE_URL = "https://apigrocery.gaby15103.org";
 const BASE_URL_LOCAL = "http://10.0.2.2:3000"
@@ -16,6 +17,8 @@ export interface UploadFilePayload {
 }
 
 export class BaseApi {
+    protected readonly log = logger.scope(this.constructor.name || 'BaseApi');
+
     protected async getHeaders(): Promise<Record<string, string>> {
         const email = await AsyncStorage.getItem('userEmail') || '';
 
@@ -28,7 +31,7 @@ export class BaseApi {
                 deviceId = id || 'ios-id';
             }
         } catch (e) {
-            console.error("Failed to fetch device ID", e);
+            this.log.error('headers:device-id-failed', e);
         }
 
         return {
@@ -50,9 +53,9 @@ export class BaseApi {
         fromJson?: (json: any) => T;
     }): Promise<T> {
         let url = `${BASE_URL}${path}`;
-        if (__DEV__){
-            url = `${BASE_URL_LOCAL}${path}`
-        }
+        // if (__DEV__){
+        //     url = `${BASE_URL_LOCAL}${path}`
+        // }
         let headers = await this.getHeaders();
         let finalBody = body;
 
@@ -66,9 +69,12 @@ export class BaseApi {
             finalBody = JSON.stringify(body);
         }
 
-        console.log(url)
-        console.log(finalBody);
-        console.log(headers)
+        this.log.debug('request', {
+            method,
+            url,
+            hasBody: finalBody !== undefined,
+            headers,
+        });
 
         try {
             const response = await fetch(url, {
@@ -83,6 +89,7 @@ export class BaseApi {
                 await this.handleOffline(method, path, body);
                 throw new Error("Offline: Action queued.");
             }
+            this.log.error('request:failed', { method, path, error });
             throw error;
         }
     }
@@ -106,27 +113,21 @@ export class BaseApi {
     }): Promise<T> {
         const url = `${BASE_URL}${path}`;
         const headers = await this.getHeaders();
-        delete headers['Content-Type']; // Let modern FormData auto-generate boundaries
+        delete headers['Content-Type'];
 
         try {
-            // 1. Instantiates a modern Expo File instance mapping directly to the storage URI
             const nativeFile = new File(file.uri);
 
-            // 2. Build a standard web-compliant FormData object
             const formData = new FormData();
 
-            // 3. Append the structural parameters natively
-            // Expo's new fetch parser recognizes this native File class object directly.
             formData.append(fieldName, nativeFile as any, file.name || 'upload.jpg');
 
-            // 4. Use expo/fetch instead of global fetch to stream the data to the engine
             const response = await expoFetch(url, {
                 method,
                 headers,
                 body: formData,
             });
 
-            // Pass to your standard baseApi response middleware handler
             return await this.handleResponse<T>(response as any, fromJson);
 
         } catch (error: any) {
@@ -134,7 +135,7 @@ export class BaseApi {
                 await this.handleOffline(method, path, { _isFormData: true, fileUri: file.uri });
                 throw new Error("Offline: Multipart action queued.");
             }
-            console.error("Modern multi-part upload worker failed:", error);
+            this.log.error('multipart:failed', { method, path, error });
             throw error;
         }
     }
@@ -183,7 +184,7 @@ export class BaseApi {
     }
 
     private async handleOffline(method: any, path: string, body: any) {
-        console.log(`Queueing offline task: ${method} ${path}`, body);
+        this.log.warn('offline:queue', { method, path, hasBody: Boolean(body) });
         await syncManager.enqueue(method, path, body);
     }
 }

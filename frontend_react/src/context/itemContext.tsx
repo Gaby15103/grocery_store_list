@@ -2,6 +2,7 @@ import React, {createContext, useContext, useState} from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {itemRepository, FilePayload} from '@/repositories/itemRepository';
 import {GroceryItem, ItemStatus, GroceryItemModel, Type} from '@/types/models';
+import { logger } from '@/utils/logger';
 
 export type ItemSortType = 'alphabetical' | 'created' | 'status' | 'byType' | 'hasNote' | 'hasImage';
 
@@ -50,10 +51,11 @@ export const ItemProvider: React.FC<{ children: React.ReactNode }> = ({children}
     const [currentListId, setCurrentListId] = useState<string | null>(null);
     const [currentSort, setCurrentSort] = useState<ItemSortType>('created');
     const [isInverse, setIsInverse] = useState<boolean>(false);
+    const log = logger.scope('ItemCtx');
 
     const setOpenedList = (listId: string | null) => {
         setCurrentListId(listId);
-        console.log(`📍 UI State: User is now viewing list: ${listId}`);
+        log.debug('openedList', { listId });
     };
 
     const loadTypes = async () => {
@@ -61,12 +63,12 @@ export const ItemProvider: React.FC<{ children: React.ReactNode }> = ({children}
             const fetchedTypes = await itemRepository.getTypes();
             setTypes(fetchedTypes);
         } catch (e) {
-            console.error("Failed to fetch item types", e);
+            log.error('loadTypes:failed', e);
         }
     };
 
     const _sortItems = (items: GroceryItem[], sortType: ItemSortType, inverse: boolean): GroceryItem[] => {
-        console.log(items);
+        log.dedupe(`sort:${sortType}:${inverse}`, 2000, 'sortItems', { sortType, inverse, count: items.length });
         return [...items].sort((a, b) => {
             let cmp = 0;
             switch (sortType) {
@@ -167,6 +169,7 @@ export const ItemProvider: React.FC<{ children: React.ReactNode }> = ({children}
             const items = await itemRepository.getItems(listId, groupId);
             setCurrentItems(_sortItems(items, currentSort, isInverse));
         } catch (e) {
+            log.warn('loadItems:offline-fallback', { listId, groupId, error: e });
             setErrorMessage("Offline: Showing cached items.");
         } finally {
             setIsLoading(false);

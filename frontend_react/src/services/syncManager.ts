@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { logger } from '@/utils/logger';
 
 export interface SyncTask {
     id: string;
@@ -10,6 +11,7 @@ export interface SyncTask {
 class SyncManager {
     private readonly STORAGE_KEY = 'sync_queue';
     private isProcessing = false;
+    private readonly log = logger.scope('SyncManager');
 
     /**
      * Enqueues a mutations task to AsyncStorage for offline fallback
@@ -27,9 +29,9 @@ class SyncManager {
 
             queue.push(newTask);
             await AsyncStorage.setItem(this.STORAGE_KEY, JSON.stringify(queue));
-            console.log(`📥 Task queued offline: ${method} ${path}`);
+            this.log.info('enqueue:queued', { method, path, queueLength: queue.length });
         } catch (error) {
-            console.error('❌ Failed to enqueue offline task:', error);
+            this.log.error('enqueue:failed', { method, path, error });
         }
     }
 
@@ -43,7 +45,7 @@ class SyncManager {
         if (queue.length === 0) return;
 
         this.isProcessing = true;
-        console.log(`🔄 Processing offline sync queue (${queue.length} tasks)...`);
+        this.log.info('queue:processing', { count: queue.length });
 
         const remainingTasks = [...queue];
 
@@ -57,9 +59,9 @@ class SyncManager {
 
                 remainingTasks.shift();
                 await AsyncStorage.setItem(this.STORAGE_KEY, JSON.stringify(remainingTasks));
-                console.log(`✅ Replay success for: ${task.path}`);
+                this.log.info('queue:replay-ok', { id: task.id, path: task.path });
             } catch (error) {
-                console.error(`❌ Replay failed for ${task.path}:`, error);
+                this.log.error('queue:replay-failed', { id: task.id, path: task.path, error });
                 break;
             }
         }

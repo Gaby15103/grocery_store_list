@@ -125,24 +125,30 @@ exports.deleteItem = async (req, res) => {
 };
 
 exports.updateItem = async (req, res) => {
-    const {id, name, listId, status, groupId, note, imagePath, TypeId} = req.body;
+    const { id, name, listId, status, groupId, note, imagePath, TypeId } = req.body;
     const senderEmail = req.headers['x-user-email'];
+
+    if (!id) {
+        return res.status(400).json({ error: 'Missing item id' });
+    }
+
     try {
         const [updatedRows] = await Item.update(
-            {name, status, note, imagePath, TypeId},
-            {where: {id}}
+            { name, status, note, imagePath, TypeId },
+            { where: { id } }
         );
 
         if (updatedRows > 0 && groupId) {
             const updatedItem = await Item.findByPk(id, {
                 include: [{ model: Type, as: 'type' }]
             });
+            const resolvedListId = updatedItem?.listId ?? listId;
 
             if (updatedItem) {
-                req.io.to(groupId.toString()).emit('item_updated', {
+                req.io.to(String(groupId)).emit('item_updated', {
                     id,
                     name,
-                    listId,
+                    listId: resolvedListId,
                     status,
                     note,
                     imagePath,
@@ -150,18 +156,19 @@ exports.updateItem = async (req, res) => {
                 });
             }
 
-            if (status === 'bought') {
+            if (status === 'bought' && resolvedListId != null) {
                 await sendPushToGroup(groupId, senderEmail, {
                     type: 'item_updated',
                     itemName: name,
-                    listId: listId.toString(),
+                    listId: String(resolvedListId),
                     status: 'bought'
                 });
             }
         }
-        res.status(200).json({message: "Updated"});
+
+        res.status(200).json({ message: "Updated" });
     } catch (e) {
-        res.status(500).json({error: e.message});
+        res.status(500).json({ error: e.message });
     }
 };
 

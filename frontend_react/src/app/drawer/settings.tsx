@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, {useEffect, useState} from 'react';
 import {
     View,
     Text,
@@ -18,6 +18,7 @@ import { Picker } from "@react-native-picker/picker";
 import { ThemeMode } from "@/context/themeContext";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import CustomAlert, {AlertButton} from "@/components/CustomAlert";
+import {logger} from "@/utils/logger";
 
 const useL10n = () => (key: string) => {
     const translations: Record<string, string> = {
@@ -72,6 +73,8 @@ export default function SettingsScreen() {
     const [notifItems, setNotifItems] = useState(true);
     const [language, setLanguage] = useState('fr');
 
+    const log = logger.scope('SettingsView');
+
     const [alertConfig, setAlertConfig] = useState<{
         visible: boolean;
         title: string;
@@ -83,6 +86,13 @@ export default function SettingsScreen() {
         message: '',
         buttons: []
     });
+
+    useEffect(() => {
+        if (!auth.userProfile) return;
+        setFirstName(auth.userProfile.firstName ?? '');
+        setLastName(auth.userProfile.lastName ?? '');
+        setEmail(auth.userProfile.email ?? '');
+    }, [auth.userProfile?.email, auth.userProfile?.firstName, auth.userProfile?.lastName]);
 
     const triggerAlert = (title: string, message: string, buttons?: AlertButton[]) => {
         setAlertConfig({
@@ -106,8 +116,10 @@ export default function SettingsScreen() {
     const handleSaveProfile = async () => {
         try {
             await auth.updateProfile(firstName, lastName, email);
+            log.info("Success to update the profile")
             triggerAlert("Succès", "Profil mis à jour avec succès.");
         } catch (e) {
+            log.error("Failed to update the profile: ", e)
             triggerAlert("Erreur", "Impossible de mettre le profil à jour.");
         }
     };
@@ -121,10 +133,12 @@ export default function SettingsScreen() {
         const code = syncInputCode.trim();
         if (code.length > 0) {
             try {
+                log.info("Syncing with code: ", code);
                 await auth.linkWithCode(code);
                 setIsSyncModalVisible(false);
                 setSyncInputCode('');
             } catch (e) {
+                log.error(`Failed to sync with the code ${code} : `, e)
                 Alert.alert("Erreur", "Code invalide ou impossible de lier le compte.");
             }
         }

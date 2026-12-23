@@ -4,7 +4,7 @@ import { Modal, View, Text, Pressable, StyleSheet } from 'react-native';
 // Match the native Alert button API structure
 export interface AlertButton {
     text: string;
-    style?: 'cancel' | 'destructive' | 'default';
+    style?: 'cancel' | 'destructive' | 'default' | 'Annuler';
     onPress?: () => void;
 }
 
