@@ -1,11 +1,11 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {
     ActivityIndicator,
     FlatList,
     Image,
     KeyboardAvoidingView,
     Modal,
-    Platform,
+    Platform, SectionList,
     StyleSheet,
     Text,
     TextInput,
@@ -71,6 +71,7 @@ export default function GroceryListScreen() {
     const [clearImage, setClearImage] = useState(false);
     const [selectedType, setSelectedType] = useState<Type | null>(null);
     const log = logger.scope('GroceryListView');
+    const [selectedStoreType, setSelectedStoreType] = useState<'grocery' | 'costco'>('grocery');
 
 
     const [alertConfig, setAlertConfig] = useState<{
@@ -303,6 +304,7 @@ export default function GroceryListScreen() {
         setItemNote('');
         resetImageState();
         setSelectedType(itemTypes[0] ?? null);
+        setSelectedStoreType('grocery');
         setAddModalVisible(true);
     };
 
@@ -311,6 +313,7 @@ export default function GroceryListScreen() {
         setItemNote('');
         resetImageState();
         setSelectedType(itemTypes[0] ?? null);
+        setSelectedStoreType('grocery');
         setAddModalVisible(false);
     };
 
@@ -323,6 +326,7 @@ export default function GroceryListScreen() {
         setSelectedImageType(null);
         setClearImage(false);
         setSelectedType(item.type ?? null);
+        setSelectedStoreType(item.storeType === 'costco' ? 'costco' : 'grocery');
         setEditModalVisible(true);
     };
 
@@ -336,7 +340,6 @@ export default function GroceryListScreen() {
         if (sessionId) {
             loadItems(sessionId, effectiveGroupId);
         }
-        setSort(currentSort, !isInverse);
     };
 
     const getItemTextStyle = (status: ItemStatus) => {
@@ -348,6 +351,16 @@ export default function GroceryListScreen() {
         }
         return {fontWeight: 'bold', color: colors.text} as const;
     };
+
+    const sections = useMemo(() => {
+        const costcoItems = currentItems.filter(i => i.storeType === 'costco');
+        const groceryItems = currentItems.filter(i => (i.storeType ?? 'grocery') === 'grocery');
+
+        return [
+            { title: 'Costco', key: 'costco', data: costcoItems },
+            { title: 'Épicerie', key: 'grocery', data: groceryItems },
+        ].filter(section => section.data.length > 0);
+    }, [currentItems]);
 
     if (!sessionId) {
         return (
@@ -398,16 +411,30 @@ export default function GroceryListScreen() {
 
             {isLoading && <ActivityIndicator size="small" color={colors.primary} style={{marginVertical: 4}}/>}
 
-            <FlatList
-                data={currentItems}
-                contentContainerStyle={{paddingBottom: 180}}
+            <SectionList
+                sections={sections}
+                contentContainerStyle={{ paddingBottom: 180 }}
                 keyExtractor={(item) => item.id?.toString() || `${item.name}-${item.createdAt}`}
-                ItemSeparatorComponent={() => <View style={[styles.separator, {backgroundColor: colors.border}]}/>}
+                stickySectionHeadersEnabled={false}
+                ItemSeparatorComponent={() => <View style={[styles.separator, { backgroundColor: colors.border }]} />}
+                renderSectionHeader={({ section }) => (
+                    <View style={[styles.sectionHeader, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
+                        <Ionicons
+                            name={section.key === 'costco' ? 'pricetag-outline' : 'basket-outline'}
+                            size={18}
+                            color={colors.primary}
+                        />
+                        <Text style={[styles.sectionHeaderText, { color: colors.text }]}>
+                            {section.title} ({section.data.length})
+                        </Text>
+                    </View>
+                )}
                 ListEmptyComponent={() => !isLoading ? (
-                    <View style={styles.center}><Text style={{color: colors.subtext}}>Aucun élément dans cette liste
-                        liste</Text></View>
+                    <View style={styles.center}>
+                        <Text style={{ color: colors.subtext }}>Aucun élément dans cette liste</Text>
+                    </View>
                 ) : null}
-                renderItem={({item}) => {
+                renderItem={({ item }) => {
                     const isDiscarded = item.status === 'discarded';
                     const hasExtra = !!item.note || !!item.imagePath;
 
@@ -420,7 +447,7 @@ export default function GroceryListScreen() {
                             getItemTextStyle={getItemTextStyle}
                             onToggleStatus={() => toggleStatus(item, effectiveGroupId)}
                             onEdit={() => openEditModal(item)}
-                            onDelete={() => removeItem(item, effectiveGroupId).then(async () => {await applySort()})}
+                            onDelete={() => removeItem(item, effectiveGroupId).then(async () => { await applySort(); })}
                             onForceStatus={(status: 'pending' | 'bought' | 'discarded') => toggleStatus(item, effectiveGroupId, status)}
                         />
                     );
@@ -542,6 +569,38 @@ export default function GroceryListScreen() {
                                     onSelect={(item) => setSelectedType(item)}
                                     colors={colors}
                                 />
+                            </View>
+                            <View style={styles.storeToggleRow}>
+                                {(['grocery', 'costco'] as const).map((store) => {
+                                    const active = selectedStoreType === store;
+                                    return (
+                                        <TouchableOpacity
+                                            key={store}
+                                            onPress={() => setSelectedStoreType(store)}
+                                            style={[
+                                                styles.storeToggleBtn,
+                                                {
+                                                    borderColor: active ? colors.primary : colors.inputBorder,
+                                                    backgroundColor: active ? colors.primary : colors.inputBg,
+                                                },
+                                            ]}
+                                        >
+                                            <Ionicons
+                                                name={store === 'costco' ? 'pricetag-outline' : 'basket-outline'}
+                                                size={16}
+                                                color={active ? '#fff' : colors.text}
+                                            />
+                                            <Text
+                                                style={[
+                                                    styles.storeToggleText,
+                                                    { color: active ? '#fff' : colors.text },
+                                                ]}
+                                            >
+                                                {store === 'costco' ? 'Costco' : 'Épicerie'}
+                                            </Text>
+                                        </TouchableOpacity>
+                                    );
+                                })}
                             </View>
 
 
@@ -759,6 +818,37 @@ function ItemRow({
 }
 
 const styles = StyleSheet.create({
+    sectionHeader: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        paddingVertical: 10,
+        paddingHorizontal: 16,
+        borderBottomWidth: 1,
+    },
+    sectionHeaderText: {
+        fontSize: 15,
+        fontWeight: '700',
+    },
+    storeToggleRow: {
+        flexDirection: 'row',
+        gap: 10,
+        marginBottom: 16,
+    },
+    storeToggleBtn: {
+        flex: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6,
+        paddingVertical: 10,
+        borderRadius: 10,
+        borderWidth: 1,
+    },
+    storeToggleText: {
+        fontSize: 14,
+        fontWeight: '600',
+    },
     container: {flex: 1},
     center: {flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20},
     headerRow: {flexDirection: 'row', alignItems: 'center'},

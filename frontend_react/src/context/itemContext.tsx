@@ -1,8 +1,8 @@
 import React, {createContext, useContext, useState} from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {itemRepository, FilePayload} from '@/repositories/itemRepository';
-import {GroceryItem, ItemStatus, GroceryItemModel, Type} from '@/types/models';
+import {GroceryItem, ItemStatus, GroceryItemModel, StoreType, Type} from '@/types/models';
 import { logger } from '@/utils/logger';
+import {FilePayload, itemRepository} from "@/repositories/itemRepository";
 
 export type ItemSortType = 'alphabetical' | 'created' | 'status' | 'byType' | 'hasNote' | 'hasImage';
 
@@ -26,6 +26,7 @@ interface ItemContextType {
         note?: string;
         imageFile?: FilePayload;
         typeId: number;
+        storeType?: StoreType;
     }) => Promise<void>;
     toggleStatus: (item: GroceryItem, groupId: string, forceStatus?: ItemStatus) => Promise<void>;
     removeItem: (item: GroceryItem, groupId: string) => Promise<void>;
@@ -189,7 +190,8 @@ export const ItemProvider: React.FC<{ children: React.ReactNode }> = ({children}
                                groupId,
                                note,
                                imageFile,
-                               typeId
+                               typeId,
+                               storeType = 'grocery',
                            }: {
         name: string;
         listId: string;
@@ -197,6 +199,7 @@ export const ItemProvider: React.FC<{ children: React.ReactNode }> = ({children}
         note?: string;
         imageFile?: FilePayload;
         typeId: number;
+        storeType?: StoreType;
     }) => {
         const tempItem: GroceryItem = {
             name,
@@ -205,14 +208,15 @@ export const ItemProvider: React.FC<{ children: React.ReactNode }> = ({children}
             status: 'pending',
             createdAt: new Date(),
             note,
-            TypeId: typeId
+            TypeId: typeId,
+            storeType,
         };
 
         // UI Updates instantly
         setCurrentItems(prev => [tempItem, ...prev]);
 
         try {
-            await itemRepository.addItemToList({name, listId, groupId, note, imageFile, typeId});
+            await itemRepository.addItemToList({name, listId, groupId, note, imageFile, typeId,storeType});
             await loadItems(listId, groupId);
         } catch (error: any) {
             if (error.message?.includes("queued") || error.message?.includes("Offline")) {
@@ -297,6 +301,7 @@ export const ItemProvider: React.FC<{ children: React.ReactNode }> = ({children}
                                          shouldClearImage = false,
                                          groupId,
                                          typeId,
+                                         storeType,
                                      }: {
         item: GroceryItem;
         newName: string;
@@ -305,6 +310,7 @@ export const ItemProvider: React.FC<{ children: React.ReactNode }> = ({children}
         shouldClearImage?: boolean;
         groupId?: string;
         typeId: number;
+        storeType?: StoreType;
     }) => {
         const targetListId = item.listId ?? currentListId;
         setIsLoading(true);
@@ -316,7 +322,8 @@ export const ItemProvider: React.FC<{ children: React.ReactNode }> = ({children}
                 newImageFile,
                 shouldClearImage,
                 groupId: groupId ?? 'default',
-                typeId: typeId
+                typeId: typeId,
+                storeType: storeType ?? item.storeType ?? 'grocery',
             });
             if (targetListId) {
                 await loadItems(targetListId, groupId ?? 'default');

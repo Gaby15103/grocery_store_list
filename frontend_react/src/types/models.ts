@@ -86,6 +86,7 @@ export const GroceryListModel = {
 
 export type ItemStatus = 'pending' | 'bought' | 'discarded';
 export type ItemSortType = 'alphabetical'| 'created'| 'status'| 'hasNote'| 'hasImage';
+export type StoreType = 'grocery' | 'costco';
 
 export interface GroceryItem {
     id?: string;
@@ -100,6 +101,7 @@ export interface GroceryItem {
     imagePath?: string;
     TypeId: number
     type?: Type | null;
+    storeType: StoreType;
 }
 export interface Type {
     id?: number;
@@ -120,6 +122,7 @@ export const GroceryItemModel = {
             addedBy: json?.addedBy,
             modifiedBy: json?.modifiedBy,
             TypeId: json?.TypeId,
+            storeType: json?.storeType,
         };
     },
 
@@ -134,6 +137,7 @@ export const GroceryItemModel = {
             note: item.note,
             imagePath: item.imagePath,
             TypeId: item.TypeId,
+            storeType: item.storeType,
         };
     }
 };

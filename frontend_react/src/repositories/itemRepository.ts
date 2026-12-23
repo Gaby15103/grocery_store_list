@@ -1,7 +1,7 @@
 import {groupRepository} from './groupRepository';
 import {groupApiClient} from "@/services/api/groupApiClient";
 import {itemApiClient} from "@/services/api/itemApiClient";
-import {GroceryItem, ItemStatus, Type} from "@/types/models";
+import {GroceryItem, ItemStatus, StoreType, Type} from "@/types/models";
 
 // Interface defining the cross-platform React Native file references
 export interface FilePayload {
@@ -39,6 +39,7 @@ class ItemRepository {
     async getItems(listId: string, groupId: string): Promise<GroceryItem[]> {
         return await itemApiClient.fetchItems(listId);
     }
+
     /**
      * GET: Type List
      */
@@ -55,7 +56,8 @@ class ItemRepository {
                             groupId,
                             note,
                             imageFile,
-                            typeId
+                            typeId,
+                            storeType
                         }: {
         name: string;
         listId: string;
@@ -63,6 +65,7 @@ class ItemRepository {
         note?: string;
         imageFile?: FilePayload;
         typeId: number;
+        storeType: StoreType;
     }): Promise<void> {
         if (!(await this._isShared(groupId))) return;
 
@@ -80,7 +83,8 @@ class ItemRepository {
             listId,
             groupId,
             note,
-            TypeId: typeId
+            TypeId: typeId,
+            storeType
         };
 
         const serverItem = await itemApiClient.addItem(newItem);
@@ -103,7 +107,8 @@ class ItemRepository {
                                 newImageFile,
                                 shouldClearImage = false,
                                 groupId,
-                                typeId
+                                typeId,
+                                storeType
                             }: {
         item: GroceryItem;
         newName: string;
@@ -112,10 +117,12 @@ class ItemRepository {
         shouldClearImage?: boolean;
         groupId: string;
         typeId: number;
+        storeType: StoreType;
     }): Promise<void> {
         item.name = newName;
         item.note = newNote;
         item.TypeId = typeId;
+        item.storeType = storeType;
 
         if (!(await this._isShared(groupId))) {
             if (shouldClearImage) {

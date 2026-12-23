@@ -79,11 +79,20 @@ exports.getListItems = async (req, res) => {
 };
 
 exports.createItem = async (req, res) => {
-    const {name, status, listId, groupId, note, imagePath, TypeId} = req.body;
+    const {name, status, listId, groupId, note, imagePath, TypeId,storeType} = req.body;
     const senderEmail = req.headers['x-user-email'];
+    const resolvedStoreType = storeType === 'costco' ? 'costco' : 'grocery';
 
     try {
-        let item = await Item.create({name, status, ListId: listId, note, imagePath, TypeId: TypeId});
+        let item = await Item.create({
+            name,
+            status,
+            ListId: listId,
+            note,
+            imagePath,
+            TypeId: TypeId,
+            storeType: resolvedStoreType
+        });
 
         if (groupId) {
             const user = await User.findOne({where: {email: senderEmail}});
@@ -125,7 +134,7 @@ exports.deleteItem = async (req, res) => {
 };
 
 exports.updateItem = async (req, res) => {
-    const { id, name, listId, status, groupId, note, imagePath, TypeId } = req.body;
+    const { id, name, listId, status, groupId, note, imagePath, TypeId,storeType } = req.body;
     const senderEmail = req.headers['x-user-email'];
 
     if (!id) {
@@ -133,16 +142,17 @@ exports.updateItem = async (req, res) => {
     }
 
     try {
-        const [updatedRows] = await Item.update(
-            { name, status, note, imagePath, TypeId },
-            { where: { id } }
-        );
+        const updatePayload = { name, status, note, imagePath, TypeId };
+        if (storeType === 'grocery' || storeType === 'costco') {
+            updatePayload.storeType = storeType;
+        }
+        const [updatedRows] = await Item.update(updatePayload, { where: { id } });
 
         if (updatedRows > 0 && groupId) {
             const updatedItem = await Item.findByPk(id, {
                 include: [{ model: Type, as: 'type' }]
             });
-            const resolvedListId = updatedItem?.listId ?? listId;
+            const resolvedListId = updatedItem?.ListId ?? updatedItem?.listId ?? listId;
 
             if (updatedItem) {
                 req.io.to(String(groupId)).emit('item_updated', {
@@ -152,6 +162,7 @@ exports.updateItem = async (req, res) => {
                     status,
                     note,
                     imagePath,
+                    storeType: updatedItem.storeType,
                     type: updatedItem.type
                 });
             }

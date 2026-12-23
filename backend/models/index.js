@@ -50,6 +50,11 @@ const Item = sequelize.define('Item', {
         type: DataTypes.STRING,
         allowNull: true
     },
+    storeType: {
+        type: DataTypes.ENUM('grocery', 'costco'),
+        allowNull: false,
+        defaultValue: 'grocery',
+    }
 });
 const Type = sequelize.define('Type', {
     id: {
