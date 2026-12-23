@@ -218,6 +218,7 @@ export default function GroceryListScreen() {
                 imageFile: imageFile,
                 typeId: resolvedTypeId
             });
+            await applySort();
             closeAddModal();
         } catch (e) {
             log.error("[grocery_list_view] error while adding item: ", e)
@@ -240,6 +241,7 @@ export default function GroceryListScreen() {
                 groupId: effectiveGroupId,
                 typeId: resolvedTypeId
             });
+            await applySort();
             closeEditModal();
         } catch (e) {
             log.error("[grocery_list_view] error while updating item: ", e)
@@ -418,7 +420,7 @@ export default function GroceryListScreen() {
                             getItemTextStyle={getItemTextStyle}
                             onToggleStatus={() => toggleStatus(item, effectiveGroupId)}
                             onEdit={() => openEditModal(item)}
-                            onDelete={() => removeItem(item, effectiveGroupId)}
+                            onDelete={() => removeItem(item, effectiveGroupId).then(async () => {await applySort()})}
                             onForceStatus={(status: 'pending' | 'bought' | 'discarded') => toggleStatus(item, effectiveGroupId, status)}
                         />
                     );

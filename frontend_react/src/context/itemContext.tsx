@@ -163,6 +163,10 @@ export const ItemProvider: React.FC<{ children: React.ReactNode }> = ({children}
      * STANDARD FETCH
      */
     const loadItems = async (listId: string, groupId: string) => {
+        if (!listId) {
+            log.warn('loadItems:skipped-missing-listId', { listId, groupId });
+            return;
+        }
         setIsLoading(true);
         setErrorMessage(null);
         try {
@@ -257,6 +261,7 @@ export const ItemProvider: React.FC<{ children: React.ReactNode }> = ({children}
      */
     const removeItem = async (item: GroceryItem, groupId: string) => {
         let originalIndex = -1;
+        const targetListId = item.listId ?? currentListId;
 
         setCurrentItems(prev => {
             originalIndex = prev.findIndex(i => i.id === item.id);
@@ -265,7 +270,9 @@ export const ItemProvider: React.FC<{ children: React.ReactNode }> = ({children}
 
         try {
             await itemRepository.deleteItem(item, groupId);
-            await loadItems(item.listId, groupId ?? 'default');
+            if (targetListId) {
+                await loadItems(targetListId, groupId ?? 'default');
+            }
         } catch (error: any) {
             if (error.message?.includes("queued") || error.message?.includes("Offline")) {
             } else {
@@ -299,6 +306,7 @@ export const ItemProvider: React.FC<{ children: React.ReactNode }> = ({children}
         groupId?: string;
         typeId: number;
     }) => {
+        const targetListId = item.listId ?? currentListId;
         setIsLoading(true);
         try {
             await itemRepository.updateItemDetails({
@@ -310,7 +318,9 @@ export const ItemProvider: React.FC<{ children: React.ReactNode }> = ({children}
                 groupId: groupId ?? 'default',
                 typeId: typeId
             });
-            await loadItems(item.listId, groupId ?? 'default');
+            if (targetListId) {
+                await loadItems(targetListId, groupId ?? 'default');
+            }
         } catch (e: any) {
             setErrorMessage(`Update failed: ${e.message}`);
         } finally {
