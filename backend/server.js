@@ -48,6 +48,7 @@ app.use('/items', require('./routes/itemRoutes'));
 app.use('/lists', require('./routes/listRoutes'));
 app.use('/users', require('./routes/userRoutes'));
 app.use('/upload', require('./routes/uploadRoutes'));
+app.use('/', require('./routes/mealPlanRoutes'));
 
 const PORT = process.env.PORT || 3000;
 

@@ -1,0 +1,268 @@
+const {
+    Group,
+    User,
+    UserGroup,
+    List,
+    Item,
+    Type,
+    GroupMealPreferences,
+    MealPlan,
+    MealPlanRecipe,
+    sequelize
+} = require('../models');
+
+/**
+ * Helper: Verify the requester belongs to the group and meal planning is enabled.
+ */
+async function verifyMealPlanAccess(groupId, email) {
+    if (!email) {
+        return {error: 'Email header missing', status: 400};
+    }
+
+    const user = await User.findOne({where: {email}});
+    if (!user) {
+        return {error: 'User not found', status: 404};
+    }
+
+    const membership = await UserGroup.findOne({
+        where: {GroupId: groupId, UserId: user.id}
+    });
+    if (!membership) {
+        return {error: 'Forbidden: not a member of this group', status: 403};
+    }
+
+    const prefs = await GroupMealPreferences.findOne({where: {GroupId: groupId}});
+    if (!prefs || !prefs.mealPlanEnabled) {
+        return {error: 'Meal planning is not enabled for this group', status: 403};
+    }
+
+    return {user, membership, prefs};
+}
+
+/**
+ * GET /groups/:groupId/meal-plans/preferences
+ */
+exports.getPreferences = async (req, res) => {
+    const {groupId} = req.params;
+    const email = req.headers['x-user-email'];
+
+    try {
+        const access = await verifyMealPlanAccess(groupId, email);
+        if (access.error) return res.status(access.status).json({error: access.error});
+
+        res.status(200).json(access.prefs);
+    } catch (e) {
+        res.status(500).json({error: e.message});
+    }
+};
+
+/**
+ * PUT /groups/:groupId/meal-plans/preferences
+ */
+exports.updatePreferences = async (req, res) => {
+    const {groupId} = req.params;
+    const email = req.headers['x-user-email'];
+    const {dislikes, preferredStyles, spiceLevel, minProtein, maxCalories} = req.body;
+
+    try {
+        const access = await verifyMealPlanAccess(groupId, email);
+        if (access.error) return res.status(access.status).json({error: access.error});
+
+        await access.prefs.update({
+            ...(dislikes !== undefined && {dislikes}),
+            ...(preferredStyles !== undefined && {preferredStyles}),
+            ...(spiceLevel !== undefined && {spiceLevel}),
+            ...(minProtein !== undefined && {minProtein}),
+            ...(maxCalories !== undefined && {maxCalories})
+        });
+
+        res.status(200).json(access.prefs);
+    } catch (e) {
+        res.status(500).json({error: e.message});
+    }
+};
+
+/**
+ * GET /groups/:groupId/meal-plans/current
+ * Returns the latest active meal plan and its recipes.
+ */
+exports.getCurrentMealPlan = async (req, res) => {
+    const {groupId} = req.params;
+    const email = req.headers['x-user-email'];
+
+    try {
+        const access = await verifyMealPlanAccess(groupId, email);
+        if (access.error) return res.status(access.status).json({error: access.error});
+
+        const plan = await MealPlan.findOne({
+            where: {GroupId: groupId, status: 'active'},
+            include: [{model: MealPlanRecipe, as: 'recipes'}],
+            order: [['createdAt', 'DESC']]
+        });
+
+        if (!plan) {
+            return res.status(200).json(null);
+        }
+
+        res.status(200).json(plan);
+    } catch (e) {
+        res.status(500).json({error: e.message});
+    }
+};
+
+/**
+ * POST /groups/:groupId/meal-plans/generate
+ * Creates a new active weekly meal plan using the isolated Hermes profile.
+ */
+exports.generateMealPlan = async (req, res) => {
+    const {groupId} = req.params;
+    const email = req.headers['x-user-email'];
+    const {includedIngredients = [], count = 5} = req.body;
+
+    try {
+        const access = await verifyMealPlanAccess(groupId, email);
+        if (access.error) return res.status(access.status).json({error: access.error});
+
+        const types = await Type.findAll({attributes: ['id', 'name']});
+
+        // TODO: Replace this stub with your HTTP call to the isolated Hermes meal-plan profile
+        // Pass: { count, prefs: access.prefs.toJSON(), includedIngredients, types }
+        // Expected response: { recipes: [{ title, sourceUrl, calories, proteinG, spiceLevel, ingredients: [{ name, qty, unit, typeId, storeType }] }] }
+        const hermesRecipes = [];
+
+        const t = await sequelize.transaction();
+        try {
+            await MealPlan.update(
+                {status: 'archived'},
+                {where: {GroupId: groupId, status: 'active'}, transaction: t}
+            );
+
+            const weekStart = new Date().toISOString().slice(0, 10);
+            const newPlan = await MealPlan.create(
+                {GroupId: groupId, weekStart, status: 'active'},
+                {transaction: t}
+            );
+
+            if (hermesRecipes.length > 0) {
+                await MealPlanRecipe.bulkCreate(
+                    hermesRecipes.map((r) => ({
+                        MealPlanId: newPlan.id,
+                        title: r.title,
+                        sourceUrl: r.sourceUrl ?? null,
+                        calories: r.calories ?? null,
+                        proteinG: r.proteinG ?? null,
+                        spiceLevel: r.spiceLevel ?? null,
+                        isLocked: false,
+                        ingredientsJson: r.ingredients ?? []
+                    })),
+                    {transaction: t}
+                );
+            }
+
+            await t.commit();
+
+            const created = await MealPlan.findByPk(newPlan.id, {
+                include: [{model: MealPlanRecipe, as: 'recipes'}]
+            });
+            res.status(201).json(created);
+        } catch (err) {
+            await t.rollback();
+            throw err;
+        }
+    } catch (e) {
+        res.status(500).json({error: e.message});
+    }
+};
+
+/**
+ * POST /groups/:groupId/meal-plans/recipes/:recipeId/swap
+ * Replaces a single recipe while keeping the rest of the plan intact.
+ */
+exports.swapRecipe = async (req, res) => {
+    const {groupId, recipeId} = req.params;
+    const email = req.headers['x-user-email'];
+    const {reason = ''} = req.body;
+
+    try {
+        const access = await verifyMealPlanAccess(groupId, email);
+        if (access.error) return res.status(access.status).json({error: access.error});
+
+        const targetRecipe = await MealPlanRecipe.findByPk(recipeId, {
+            include: [{model: MealPlan, required: true, where: {GroupId: groupId}}]
+        });
+        if (!targetRecipe) {
+            return res.status(404).json({error: 'Recipe not found in this group'});
+        }
+
+        const otherRecipes = await MealPlanRecipe.findAll({
+            where: {MealPlanId: targetRecipe.MealPlanId},
+            attributes: ['id', 'title']
+        });
+        const types = await Type.findAll({attributes: ['id', 'name']});
+
+        // TODO: Call your isolated Hermes profile's swap-single-recipe skill
+        // Pass: { rejectedTitle: targetRecipe.title, reason, existingTitles: otherRecipes.map(r => r.title), prefs: access.prefs.toJSON(), types }
+        const replacement = null;
+
+        if (!replacement) {
+            return res.status(501).json({error: 'Hermes swap worker not yet connected'});
+        }
+
+        await targetRecipe.update({
+            title: replacement.title,
+            sourceUrl: replacement.sourceUrl ?? null,
+            calories: replacement.calories ?? null,
+            proteinG: replacement.proteinG ?? null,
+            spiceLevel: replacement.spiceLevel ?? null,
+            ingredientsJson: replacement.ingredients ?? []
+        });
+
+        res.status(200).json(targetRecipe);
+    } catch (e) {
+        res.status(500).json({error: e.message});
+    }
+};
+
+/**
+ * POST /lists/:listId/items/bulk
+ * Bulk-inserts checked ingredients from a recipe into a grocery list.
+ */
+exports.bulkAddItems = async (req, res) => {
+    const {listId} = req.params;
+    const {groupId, items} = req.body;
+    const email = req.headers['x-user-email'];
+
+    if (!Array.isArray(items) || items.length === 0) {
+        return res.status(400).json({error: 'items array is required'});
+    }
+
+    try {
+        const list = await List.findByPk(listId);
+        if (!list) {
+            return res.status(404).json({error: 'List not found'});
+        }
+
+        const resolvedGroupId = groupId || list.GroupId;
+        const access = await verifyMealPlanAccess(resolvedGroupId, email);
+        if (access.error) return res.status(access.status).json({error: access.error});
+
+        const rows = items.map((ing) => ({
+            name: String(ing.name).trim(),
+            status: 'pending',
+            ListId: listId,
+            note: ing.qty ? `${ing.qty} ${ing.unit || ''}`.trim() : (ing.note || null),
+            TypeId: ing.typeId || null,
+            storeType: ing.storeType === 'costco' ? 'costco' : 'grocery'
+        }));
+
+        const created = await Item.bulkCreate(rows);
+
+        if (req.io && resolvedGroupId) {
+            req.io.to(String(resolvedGroupId)).emit('list_synced', {listId});
+        }
+
+        res.status(201).json(created);
+    } catch (e) {
+        res.status(500).json({error: e.message});
+    }
+};

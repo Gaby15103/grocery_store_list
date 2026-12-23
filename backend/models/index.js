@@ -65,6 +65,45 @@ const Type = sequelize.define('Type', {
     name: {type: DataTypes.STRING, allowNull: false, unique: true}
 });
 
+const GroupMealPreferences = sequelize.define('GroupMealPreferences', {
+    id: {type: DataTypes.UUID, defaultValue: DataTypes.UUIDV4, primaryKey: true},
+    mealPlanEnabled: {type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false},
+    dislikes: {type: DataTypes.JSONB, allowNull: false, defaultValue: []},
+    preferredStyles: {type: DataTypes.JSONB, allowNull: false, defaultValue: []},
+    spiceLevel: {
+        type: DataTypes.ENUM('none', 'mild', 'medium', 'hot'),
+        allowNull: false,
+        defaultValue: 'medium'
+    },
+    minProtein: {type: DataTypes.INTEGER, allowNull: true},
+    maxCalories: {type: DataTypes.INTEGER, allowNull: true}
+});
+
+const MealPlan = sequelize.define('MealPlan', {
+    id: {type: DataTypes.UUID, defaultValue: DataTypes.UUIDV4, primaryKey: true},
+    weekStart: {type: DataTypes.DATEONLY, allowNull: false},
+    status: {
+        type: DataTypes.ENUM('active', 'archived'),
+        allowNull: false,
+        defaultValue: 'active'
+    }
+});
+
+const MealPlanRecipe = sequelize.define('MealPlanRecipe', {
+    id: {type: DataTypes.UUID, defaultValue: DataTypes.UUIDV4, primaryKey: true},
+    title: {type: DataTypes.STRING, allowNull: false},
+    sourceUrl: {type: DataTypes.TEXT, allowNull: true},
+    calories: {type: DataTypes.INTEGER, allowNull: true},
+    proteinG: {type: DataTypes.INTEGER, allowNull: true},
+    spiceLevel: {
+        type: DataTypes.ENUM('none', 'mild', 'medium', 'hot'),
+        allowNull: true
+    },
+    isLocked: {type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false},
+    ingredientsJson: {type: DataTypes.JSONB, allowNull: false, defaultValue: []}
+});
+
+
 sequelize.beforeSync(async () => {
     await sequelize.query('CREATE EXTENSION IF NOT EXISTS "pgcrypto"');
 });
@@ -84,6 +123,18 @@ UserGroup.belongsTo(Group, {onDelete: 'CASCADE', foreignKey: 'GroupId'});
 Group.hasMany(UserGroup, {onDelete: 'CASCADE', foreignKey: 'GroupId'});
 
 Type.hasMany(Item, {foreignKey: 'TypeId'});
-Item.belongsTo(Type, { foreignKey: 'TypeId', as: 'type' });
+Item.belongsTo(Type, {foreignKey: 'TypeId', as: 'type'});
 
-module.exports = {Group, List, Item, User, UserGroup, Type, sequelize, Op};
+Group.hasOne(GroupMealPreferences, {onDelete: 'CASCADE', foreignKey: {name: 'GroupId', unique: true}});
+GroupMealPreferences.belongsTo(Group, {foreignKey: 'GroupId'});
+
+Group.hasMany(MealPlan, {onDelete: 'CASCADE', foreignKey: 'GroupId'});
+MealPlan.belongsTo(Group, {foreignKey: 'GroupId'});
+
+MealPlan.hasMany(MealPlanRecipe, {onDelete: 'CASCADE', foreignKey: 'MealPlanId', as: 'recipes'});
+MealPlanRecipe.belongsTo(MealPlan, {foreignKey: 'MealPlanId'});
+
+module.exports = {
+    Group, List, Item, User, UserGroup, Type, GroupMealPreferences,
+    MealPlan, MealPlanRecipe, sequelize, Op
+};
