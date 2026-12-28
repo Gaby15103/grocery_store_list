@@ -1,3 +1,5 @@
+const hermesMealPlanService = require('../services/hermesMealPlanService');
+
 const {
     Group,
     User,
@@ -123,12 +125,21 @@ exports.generateMealPlan = async (req, res) => {
         const access = await verifyMealPlanAccess(groupId, email);
         if (access.error) return res.status(access.status).json({error: access.error});
 
-        const types = await Type.findAll({attributes: ['id', 'name']});
+        const types = await Type.findAll({attributes: ['id', 'name'], raw: true});
+        const prefsPayload = {
+            dislikes: access.prefs.dislikes ?? [],
+            preferredStyles: access.prefs.preferredStyles ?? [],
+            spiceLevel: access.prefs.spiceLevel ?? 'medium',
+            minProtein: access.prefs.minProtein ?? null,
+            maxCalories: access.prefs.maxCalories ?? null,
+        };
 
-        // TODO: Replace this stub with your HTTP call to the isolated Hermes meal-plan profile
-        // Pass: { count, prefs: access.prefs.toJSON(), includedIngredients, types }
-        // Expected response: { recipes: [{ title, sourceUrl, calories, proteinG, spiceLevel, ingredients: [{ name, qty, unit, typeId, storeType }] }] }
-        const hermesRecipes = [];
+        const hermesRecipes = await hermesMealPlanService.generateWeeklyRecipes({
+            count,
+            prefs: prefsPayload,
+            includedIngredients,
+            types,
+        });
 
         const t = await sequelize.transaction();
         try {
@@ -196,13 +207,29 @@ exports.swapRecipe = async (req, res) => {
 
         const otherRecipes = await MealPlanRecipe.findAll({
             where: {MealPlanId: targetRecipe.MealPlanId},
-            attributes: ['id', 'title']
+            attributes: ['id', 'title'],
+            raw: true
         });
-        const types = await Type.findAll({attributes: ['id', 'name']});
+        const existingTitles = otherRecipes
+            .filter((r) => String(r.id) !== String(targetRecipe.id))
+            .map((r) => r.title);
 
-        // TODO: Call your isolated Hermes profile's swap-single-recipe skill
-        // Pass: { rejectedTitle: targetRecipe.title, reason, existingTitles: otherRecipes.map(r => r.title), prefs: access.prefs.toJSON(), types }
-        const replacement = null;
+        const types = await Type.findAll({attributes: ['id', 'name'], raw: true});
+        const prefsPayload = {
+            dislikes: access.prefs.dislikes ?? [],
+            preferredStyles: access.prefs.preferredStyles ?? [],
+            spiceLevel: access.prefs.spiceLevel ?? 'medium',
+            minProtein: access.prefs.minProtein ?? null,
+            maxCalories: access.prefs.maxCalories ?? null,
+        };
+
+        const replacement = await hermesMealPlanService.swapSingleRecipe({
+            rejectedTitle: targetRecipe.title,
+            reason,
+            existingTitles,
+            prefs: prefsPayload,
+            types,
+        });
 
         if (!replacement) {
             return res.status(501).json({error: 'Hermes swap worker not yet connected'});

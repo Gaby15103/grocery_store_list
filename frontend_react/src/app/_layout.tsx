@@ -11,6 +11,7 @@ import {ThemeProvider} from "@/context/themeContext";
 import {PortalHost} from '@rn-primitives/portal';
 import {ItemProvider} from "@/context/itemContext";
 import {SocketProvider} from "@/context/socketContext";
+import {MealPlanProvider} from "@/context/mealPlanContext";
 import {logger} from "@/utils/logger";
 
 function AppLifecycleObserver() {
@@ -138,8 +139,10 @@ function AuthenticatedAppContent() {
                 <ListProvider>
                     <ThemeProvider>
                         <ItemProvider>
-                            <AppLifecycleObserver />
-                            <PortalHost />
+                            <MealPlanProvider>
+                                <AppLifecycleObserver />
+                                <PortalHost />
+                            </MealPlanProvider>
                         </ItemProvider>
                     </ThemeProvider>
                 </ListProvider>

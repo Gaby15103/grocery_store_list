@@ -1,12 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { mealPlanApiClient } from '@/services/api/mealPlanApiClient';
 import {
-    mealPlanApiClient,
     GroupMealPreferences,
     MealPlan,
     MealPlanRecipe,
     RecipeIngredient,
     UpdatePreferencesPayload,
-} from '@/services/api/mealPlanApiClient';
+} from '@/types/models';
 import { logger } from '@/utils/logger';
 
 const cacheKey = (groupId: string) => `meal_plan_cache_${groupId}`;

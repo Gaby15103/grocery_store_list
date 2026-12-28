@@ -5,7 +5,7 @@ import {
     MealPlan,
     RecipeIngredient,
     UpdatePreferencesPayload,
-} from '@/services/api/mealPlanApiClient';
+} from '@/types/models';
 import { logger } from '@/utils/logger';
 
 interface MealPlanContextType {

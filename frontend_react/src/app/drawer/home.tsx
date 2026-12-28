@@ -137,11 +137,51 @@ export default function HomeScreen() {
                     <Text style={[styles.actionCardText, {color: '#3b82f6'}]}>Invitations</Text>
                 </TouchableOpacity>
             </View>
+            <TouchableOpacity
+                style={[
+                    styles.mealPlanBanner,
+                    {
+                        backgroundColor: `${colors.primary}15`,
+                        borderColor: colors.primary,
+                    },
+                ]}
+                onPress={async () => {
+                    const targetGroupId = groups[0]?.id;
+                    if (targetGroupId) {
+                        await changeActiveGroup(targetGroupId);
+                    }
+                    router.push({
+                        pathname: '/drawer/meal-plan',
+                        params: targetGroupId ? { groupId: targetGroupId } : {},
+                    });
+                }}
+                activeOpacity={0.75}
+            >
+                <Ionicons name="restaurant-outline" size={26} color={colors.primary} />
+                <View style={styles.bannerTextContainer}>
+                    <Text style={[styles.bannerTitle, { color: colors.text }]}>
+                        Plan de repas hebdomadaire
+                    </Text>
+                    <Text style={[styles.bannerSubtitle, { color: colors.subtext }]}>
+                        Générer des recettes et importer les ingrédients manquants
+                    </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={20} color={colors.subtext} />
+            </TouchableOpacity>
         </ScrollView>
     );
 }
 
 const styles = StyleSheet.create({
+    mealPlanBanner: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginHorizontal: 16,
+        marginTop: 12,
+        padding: 14,
+        borderRadius: 12,
+        borderWidth: 1,
+    },
     container: {
         flex: 1,
     },

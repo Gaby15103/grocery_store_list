@@ -80,6 +80,7 @@ function CustomDrawerContent(props: any) {
     const log = logger.scope('CustomDrawerContentView');
 
     const currentRoute = props.state.routes[props.state.index]?.name;
+    const effectiveGroupId = activeGroupId && activeGroupId !== 'default' ? activeGroupId : undefined;
 
     useEffect(() => {
         log.debug('drawer:route', { currentRoute, activeGroupId });
@@ -194,6 +195,34 @@ function CustomDrawerContent(props: any) {
                         />
                     </View>
                 </View>
+                <TouchableOpacity
+                    style={[
+                        styles.manualTile,
+                        currentRoute === 'meal-plan' && { backgroundColor: `${colors.primary}15` }
+                    ]}
+                    onPress={() => {
+                        props.navigation?.closeDrawer?.();
+                        router.push({
+                            pathname: '/drawer/meal-plan',
+                            params: effectiveGroupId ? { groupId: effectiveGroupId } : {},
+                        });
+                    }}
+                >
+                    <Ionicons
+                        name="restaurant-outline"
+                        size={22}
+                        color={currentRoute === 'meal-plan' ? colors.primary : colors.subtext}
+                    />
+                    <Text style={[
+                        styles.manualTileText,
+                        {
+                            color: currentRoute === 'meal-plan' ? colors.primary : colors.text,
+                            fontWeight: currentRoute === 'meal-plan' ? '600' : '400',
+                        }
+                    ]}>
+                        Plan de repas
+                    </Text>
+                </TouchableOpacity>
 
                 {/* Bouton Ajouter un Groupe */}
                 <TouchableOpacity
@@ -494,6 +523,10 @@ export default function DrawerLayout() {
                         name="AddMemberScreen"
                         options={{ title: "Ajouter un membre", drawerItemStyle: { display: 'none' } }}
                     />
+                    <Drawer.Screen
+                    name="meal-plan"
+                    options={{ title: "Meal Planning", drawerItemStyle: { display: 'none' } }}
+                />
                 </Drawer>
             </DrawerErrorBoundary>
         </LayoutContext.Provider>

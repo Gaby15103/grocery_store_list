@@ -58,7 +58,7 @@ export default function SetupScreen() {
 
         try {
             await register(fNameTrimmed, lNameTrimmed, emailTrimmed);
-            router.replace('/drawer/home');
+            router.replace('/    drawer/home');
         } catch (error: any) {
             Alert.alert('Échec de l’inscription', error.message || 'Une erreur est survenue.');
         }

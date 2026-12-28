@@ -122,7 +122,7 @@ export const GroceryItemModel = {
             addedBy: json?.addedBy,
             modifiedBy: json?.modifiedBy,
             TypeId: json?.TypeId,
-            storeType: json?.storeType,
+            storeType: json?.storeType === 'costco' ? 'costco' : 'grocery',
         };
     },
 
@@ -151,4 +151,58 @@ export interface SyncTask {
     path: string;
     body: Record<string, any> | null;
     timestamp: Date;
+}
+
+// ==========================================================================
+// 6. Meal Plan Models
+// ==========================================================================
+
+export type SpiceLevel = 'none' | 'mild' | 'medium' | 'hot';
+
+export interface GroupMealPreferences {
+    id: string;
+    GroupId: string;
+    mealPlanEnabled: boolean;
+    dislikes: string[];
+    preferredStyles: string[];
+    spiceLevel: SpiceLevel;
+    minProtein: number | null;
+    maxCalories: number | null;
+}
+
+export interface RecipeIngredient {
+    name: string;
+    qty?: string;
+    unit?: string;
+    note?: string;
+    typeId?: number | null;
+    storeType?: StoreType;
+}
+
+export interface MealPlanRecipe {
+    id: string;
+    MealPlanId: string;
+    title: string;
+    sourceUrl: string | null;
+    calories: number | null;
+    proteinG: number | null;
+    spiceLevel: SpiceLevel | null;
+    isLocked: boolean;
+    ingredientsJson: RecipeIngredient[];
+}
+
+export interface MealPlan {
+    id: string;
+    GroupId: string;
+    weekStart: string;
+    status: 'active' | 'archived';
+    recipes: MealPlanRecipe[];
+}
+
+export interface UpdatePreferencesPayload {
+    dislikes?: string[];
+    preferredStyles?: string[];
+    spiceLevel?: SpiceLevel;
+    minProtein?: number | null;
+    maxCalories?: number | null;
 }

@@ -40,6 +40,25 @@ class ItemApiClient extends BaseApi {
         });
     }
 
+    async bulkAddItems(
+        listId: string,
+        groupId: string,
+        items: Array<{
+            name: string;
+            qty?: string;
+            unit?: string;
+            note?: string | null;
+            typeId?: number | null;
+            storeType?: 'grocery' | 'costco';
+        }>
+    ): Promise<GroceryItem[]> {
+        return this.request<GroceryItem[]>({
+            method: 'POST',
+            path: `/lists/${listId}/items/bulk`,
+            body: { groupId, items },
+        });
+    }
+
     async updateItem(item: GroceryItem, groupId: string): Promise<void> {
         return this.request<void>({
             method: 'PUT',

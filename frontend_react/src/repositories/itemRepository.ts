@@ -91,6 +91,35 @@ class ItemRepository {
         newItem.id = serverItem.id;
     }
 
+    async importIngredientsToList(
+        listId: string,
+        groupId: string,
+        ingredients: Array<{
+            name: string;
+            qty?: string;
+            unit?: string;
+            note?: string | null;
+            typeId?: number | null;
+            storeType?: StoreType;
+        }>
+    ): Promise<GroceryItem[]> {
+        if (!ingredients.length) return [];
+        if (!(await this._isShared(groupId))) return [];
+
+        return await itemApiClient.bulkAddItems(
+            listId,
+            groupId,
+            ingredients.map((ing) => ({
+                name: ing.name.trim(),
+                qty: ing.qty ?? '',
+                unit: ing.unit ?? '',
+                note: ing.note ?? null,
+                typeId: ing.typeId ?? null,
+                storeType: ing.storeType === 'costco' ? 'costco' : 'grocery',
+            }))
+        );
+    }
+
     /**
      * PUT: Update the item
      */

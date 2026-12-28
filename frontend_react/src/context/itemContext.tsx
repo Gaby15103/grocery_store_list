@@ -28,6 +28,18 @@ interface ItemContextType {
         typeId: number;
         storeType?: StoreType;
     }) => Promise<void>;
+    importIngredients: (
+        listId: string,
+        groupId: string,
+        ingredients: Array<{
+            name: string;
+            qty?: string;
+            unit?: string;
+            note?: string | null;
+            typeId?: number | null;
+            storeType?: StoreType;
+        }>
+    ) => Promise<void>;
     toggleStatus: (item: GroceryItem, groupId: string, forceStatus?: ItemStatus) => Promise<void>;
     removeItem: (item: GroceryItem, groupId: string) => Promise<void>;
     updateItemDetails: (params: {
@@ -229,6 +241,31 @@ export const ItemProvider: React.FC<{ children: React.ReactNode }> = ({children}
         }
     };
 
+    const importIngredients = async (
+        listId: string,
+        groupId: string,
+        ingredients: Array<{
+            name: string;
+            qty?: string;
+            unit?: string;
+            note?: string | null;
+            typeId?: number | null;
+            storeType?: StoreType;
+        }>
+    ) => {
+        if (!ingredients.length) return;
+        setIsLoading(true);
+        setErrorMessage(null);
+        try {
+            await itemRepository.importIngredientsToList(listId, groupId, ingredients);
+            await loadItems(listId, groupId);
+        } catch (e: any) {
+            setErrorMessage(`Import failed: ${e.message}`);
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
     /**
      * OPTIMISTIC STATUS TOGGLE
      */
@@ -352,6 +389,7 @@ export const ItemProvider: React.FC<{ children: React.ReactNode }> = ({children}
                 loadItems,
                 loadTypes,
                 addItem,
+                importIngredients,
                 toggleStatus,
                 removeItem,
                 updateItemDetails,
