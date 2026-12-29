@@ -13,6 +13,9 @@ router.post('/groups/:groupId/meal-plans/recipes/:recipeId/swap', mealPlanContro
 router.patch('/groups/:groupId/meal-plans/recipes/:recipeId', mealPlanController.updateRecipeMeta);
 router.get('/groups/:groupId/meal-plans/jobs/:jobId', mealPlanController.getMealPlanJobStatus);
 
+router.get('/hermes/groups/:groupId/config', mealPlanController.getHermesConfig);
+router.post('/hermes/groups/:groupId/meal-plans/ingest', mealPlanController.ingestHermesMealPlan);
+
 // Bulk import checked recipe ingredients into a grocery list
 router.post('/lists/:listId/items/bulk', mealPlanController.bulkAddItems);
 

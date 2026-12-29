@@ -5,7 +5,7 @@ const execFileAsync = promisify(execFile);
 
 const HERMES_CONTAINER = process.env.HERMES_CONTAINER || 'homelab-hermes';
 const HERMES_PROFILE = process.env.HERMES_MEAL_PLAN_PROFILE || 'grocery-meal-planner';
-const HERMES_TIMEOUT_MS = Number(process.env.HERMES_MEAL_PLAN_TIMEOUT_MS || 90000);
+const HERMES_TIMEOUT_MS = Number(process.env.HERMES_MEAL_PLAN_TIMEOUT_MS || 420000);
 
 function extractJsonPayload(raw) {
     const text = String(raw || '').trim();

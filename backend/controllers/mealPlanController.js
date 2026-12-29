@@ -379,3 +379,154 @@ exports.bulkAddItems = async (req, res) => {
         res.status(500).json({error: e.message});
     }
 };
+
+/**
+ * Hermes part
+ */
+
+function verifyHermesSecret(req) {
+    const expected = process.env.HERMES_INGEST_SECRET;
+    if (!expected) return { error: 'HERMES_INGEST_SECRET not configured', status: 500 };
+    if (req.headers['x-hermes-secret'] !== expected) {
+        return { error: 'Invalid Hermes secret', status: 401 };
+    }
+    return { ok: true };
+}
+
+/**
+ * GET /hermes/groups/:groupId/config
+ * Single source of truth for the cron skill (replaces static lists in SOUL.md/SKILL.md).
+ */
+exports.getHermesConfig = async (req, res) => {
+    const auth = verifyHermesSecret(req);
+    if (auth.error) return res.status(auth.status).json({ error: auth.error });
+
+    const { groupId } = req.params;
+    try {
+        const [prefs] = await GroupMealPreferences.findOrCreate({
+            where: { GroupId: groupId },
+            defaults: {
+                mealPlanEnabled: true,
+                dislikes: [],
+                preferredStyles: [],
+                pantryItems: [],
+                mustUseIngredients: [],
+                spiceLevel: 'medium',
+            },
+        });
+
+        // Only send food categories to avoid mapping Orzo -> Produits ménagers (id: 4)
+        const EXCLUDED_TYPE_NAMES = new Set(['Produits ménagers', 'Hygiène et pharmacie']);
+        const allTypes = await Type.findAll({ attributes: ['id', 'name'], raw: true });
+        const types = allTypes.filter((t) => !EXCLUDED_TYPE_NAMES.has(t.name));
+
+        return res.status(200).json({
+            groupId,
+            mealPlanEnabled: prefs.mealPlanEnabled,
+            count: 5,
+            prefs: {
+                preferredStyles: prefs.preferredStyles ?? [],
+                dislikes: prefs.dislikes ?? [],
+                pantryItems: prefs.pantryItems ?? [],
+                mustUseIngredients: prefs.mustUseIngredients ?? [],
+                spiceLevel: prefs.spiceLevel ?? 'medium',
+                minProtein: prefs.minProtein ?? null,
+                maxCalories: prefs.maxCalories ?? null,
+            },
+            types,
+        });
+    } catch (e) {
+        return res.status(500).json({ error: e.message });
+    }
+};
+
+/**
+ * POST /hermes/groups/:groupId/meal-plans/ingest
+ * Receives the completed JSON plan from the Hermes cron skill and stores it in Postgres.
+ */
+exports.ingestHermesMealPlan = async (req, res) => {
+    const auth = verifyHermesSecret(req);
+    if (auth.error) return res.status(auth.status).json({ error: auth.error });
+
+    const { groupId } = req.params;
+    const { recipes = [], source = 'cron' } = req.body ?? {};
+
+    if (!Array.isArray(recipes) || recipes.length === 0) {
+        return res.status(400).json({ error: 'recipes array is required' });
+    }
+
+    try {
+        const validTypes = await Type.findAll({ attributes: ['id'], raw: true });
+        const validTypeIds = new Set(validTypes.map((t) => Number(t.id)));
+
+        const normalized = recipes
+            .filter((r) => r && typeof r.title === 'string' && r.title.trim())
+            .map((r) => ({
+                title: r.title.trim(),
+                sourceUrl: typeof r.sourceUrl === 'string' && r.sourceUrl.trim() ? r.sourceUrl.trim() : null,
+                calories: Number.isFinite(Number(r.calories)) ? Number(r.calories) : null,
+                proteinG: Number.isFinite(Number(r.proteinG)) ? Number(r.proteinG) : null,
+                spiceLevel: ['none', 'mild', 'medium', 'hot'].includes(r.spiceLevel) ? r.spiceLevel : null,
+                ingredientsJson: Array.isArray(r.ingredients)
+                    ? r.ingredients
+                        .filter((ing) => ing && typeof ing.name === 'string' && ing.name.trim())
+                        .map((ing) => ({
+                            name: ing.name.trim(),
+                            qty: ing.qty != null ? String(ing.qty).trim() : '',
+                            unit: ing.unit != null ? String(ing.unit).trim() : '',
+                            typeId: validTypeIds.has(Number(ing.typeId)) ? Number(ing.typeId) : null,
+                            storeType: ing.storeType === 'costco' ? 'costco' : 'grocery',
+                        }))
+                    : [],
+            }));
+
+        const t = await sequelize.transaction();
+        try {
+            await MealPlan.update(
+                { status: 'archived' },
+                { where: { GroupId: groupId, status: 'active' }, transaction: t }
+            );
+
+            const weekStart = new Date().toISOString().slice(0, 10);
+            const newPlan = await MealPlan.create(
+                { GroupId: groupId, weekStart, status: 'active' },
+                { transaction: t }
+            );
+
+            await MealPlanRecipe.bulkCreate(
+                normalized.map((r) => ({
+                    MealPlanId: newPlan.id,
+                    title: r.title,
+                    sourceUrl: r.sourceUrl,
+                    calories: r.calories,
+                    proteinG: r.proteinG,
+                    spiceLevel: r.spiceLevel,
+                    isLocked: false,
+                    ingredientsJson: r.ingredientsJson,
+                })),
+                { transaction: t }
+            );
+
+            await t.commit();
+
+            const created = await MealPlan.findByPk(newPlan.id, {
+                include: [{ model: MealPlanRecipe, as: 'recipes' }],
+            });
+
+            const io = req.app.get('io') || req.io;
+            io?.to(String(groupId)).emit('mealPlan:completed', {
+                jobId: `cron-${newPlan.id}`,
+                groupId,
+                plan: created,
+                source,
+            });
+
+            return res.status(201).json({ ok: true, mealPlanId: newPlan.id, count: normalized.length });
+        } catch (err) {
+            await t.rollback();
+            throw err;
+        }
+    } catch (e) {
+        return res.status(500).json({ error: e.message });
+    }
+};
