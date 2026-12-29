@@ -16,7 +16,8 @@ const {
 /**
  * Helper: Verify the requester belongs to the group and meal planning is enabled.
  */
-async function verifyMealPlanAccess(groupId, email, {requireEnabled = true}) {
+async function verifyMealPlanAccess(groupId, email, options = {}) {
+    const { requireEnabled = true } = options;
     if (!email) {
         return {error: 'Email header missing', status: 400};
     }
