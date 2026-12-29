@@ -1,20 +1,20 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, {createContext, useCallback, useContext, useEffect, useState} from 'react';
 import {
     View, Text, StyleSheet, TouchableOpacity, ScrollView, Modal, FlatList, Keyboard, Platform,
     TouchableWithoutFeedback, KeyboardAvoidingView, TextInput, Switch
 } from 'react-native';
-import { Drawer } from 'expo-router/drawer';
-import { Ionicons } from '@expo/vector-icons';
+import {Drawer} from 'expo-router/drawer';
+import {Ionicons} from '@expo/vector-icons';
 
-import { useRouter } from 'expo-router';
-import { useGroups } from "@/context/groupContext";
-import { useAuth } from "@/context/authContext";
-import { useTheme } from "@/context/themeContext";
+import {useRouter} from 'expo-router';
+import {useGroups} from "@/context/groupContext";
+import {useAuth} from "@/context/authContext";
+import {useTheme} from "@/context/themeContext";
 import CustomDropdown from "@/components/CustomDropdown";
-import { GroceryGroup, GroceryItem, GroceryList } from "@/types/models";
-import { ActivityIndicator } from "react-native-paper";
-import { useSocket, useSocketEvent } from "@/context/socketContext";
-import { logger } from '@/utils/logger';
+import {GroceryGroup, GroceryItem, GroceryList} from "@/types/models";
+import {ActivityIndicator} from "react-native-paper";
+import {useSocket, useSocketEvent} from "@/context/socketContext";
+import {logger} from '@/utils/logger';
 
 interface LayoutContextType {
     openInvitationModal: () => void;
@@ -28,10 +28,10 @@ class DrawerErrorBoundary extends React.Component<
     { children: React.ReactNode; fallbackBg: string; textColor: string; primaryColor: string },
     { error: Error | null }
 > {
-    state = { error: null as Error | null };
+    state = {error: null as Error | null};
 
     static getDerivedStateFromError(error: Error) {
-        return { error };
+        return {error};
     }
 
     componentDidCatch(error: Error, info: React.ErrorInfo) {
@@ -45,18 +45,35 @@ class DrawerErrorBoundary extends React.Component<
     render() {
         if (this.state.error) {
             return (
-                <View style={{ flex: 1, backgroundColor: this.props.fallbackBg, justifyContent: 'center', alignItems: 'center', padding: 24 }}>
-                    <Text style={{ color: this.props.textColor, fontSize: 18, fontWeight: '700', marginBottom: 8 }}>
+                <View style={{
+                    flex: 1,
+                    backgroundColor: this.props.fallbackBg,
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                    padding: 24
+                }}>
+                    <Text style={{color: this.props.textColor, fontSize: 18, fontWeight: '700', marginBottom: 8}}>
                         Erreur d’affichage
                     </Text>
-                    <Text style={{ color: this.props.textColor, fontSize: 13, opacity: 0.8, textAlign: 'center', marginBottom: 20 }}>
+                    <Text style={{
+                        color: this.props.textColor,
+                        fontSize: 13,
+                        opacity: 0.8,
+                        textAlign: 'center',
+                        marginBottom: 20
+                    }}>
                         {this.state.error.message}
                     </Text>
                     <TouchableOpacity
-                        onPress={() => this.setState({ error: null })}
-                        style={{ backgroundColor: this.props.primaryColor, paddingHorizontal: 20, paddingVertical: 12, borderRadius: 8 }}
+                        onPress={() => this.setState({error: null})}
+                        style={{
+                            backgroundColor: this.props.primaryColor,
+                            paddingHorizontal: 20,
+                            paddingVertical: 12,
+                            borderRadius: 8
+                        }}
                     >
-                        <Text style={{ color: '#fff', fontWeight: '600' }}>Réessayer</Text>
+                        <Text style={{color: '#fff', fontWeight: '600'}}>Réessayer</Text>
                     </TouchableOpacity>
                 </View>
             );
@@ -67,10 +84,10 @@ class DrawerErrorBoundary extends React.Component<
 
 function CustomDrawerContent(props: any) {
     const [processingId, setProcessingId] = useState<string | null>(null);
-    const { loadGroups } = useGroups();
-    const { isLoggedIn, userProfile, pendingInvites, refreshSocialData, respondToInvitation } = useAuth();
-    const { groups, activeGroupId, changeActiveGroup, createGroup } = useGroups();
-    const { colors } = useTheme();
+    const {loadGroups} = useGroups();
+    const {isLoggedIn, userProfile, pendingInvites, refreshSocialData, respondToInvitation} = useAuth();
+    const {groups, activeGroupId, changeActiveGroup, createGroup} = useGroups();
+    const {colors} = useTheme();
     const router = useRouter();
 
     const [newGroupModalVisible, setNewGroupModalVisible] = useState(false);
@@ -83,7 +100,7 @@ function CustomDrawerContent(props: any) {
     const effectiveGroupId = activeGroupId && activeGroupId !== 'default' ? activeGroupId : undefined;
 
     useEffect(() => {
-        log.debug('drawer:route', { currentRoute, activeGroupId });
+        log.debug('drawer:route', {currentRoute, activeGroupId});
     }, [currentRoute, activeGroupId]);
 
     const navigateDrawerRoute = (routeName: 'home' | 'settings', params?: Record<string, any>) => {
@@ -125,15 +142,15 @@ function CustomDrawerContent(props: any) {
     };
 
     return (
-        <View style={{ flex: 1, backgroundColor: colors.card }}>
+        <View style={{flex: 1, backgroundColor: colors.card}}>
             <ScrollView
                 {...props}
-                contentContainerStyle={{ flexGrow: 1, paddingTop: 0 }}
+                contentContainerStyle={{flexGrow: 1, paddingTop: 0}}
                 bounces={false}
             >
                 {/* En-tête du Drawer */}
-                <View style={[styles.drawerHeader, { backgroundColor: colors.primary }]}>
-                    <Ionicons name="cart" size={42} color="white" />
+                <View style={[styles.drawerHeader, {backgroundColor: colors.primary}]}>
+                    <Ionicons name="cart" size={42} color="white"/>
                     <Text style={styles.drawerTitle}>Grocery Master</Text>
                     {isLoggedIn && <Text style={styles.drawerSubtitle}>{userProfile?.email}</Text>}
                 </View>
@@ -142,7 +159,7 @@ function CustomDrawerContent(props: any) {
                 <TouchableOpacity
                     style={[
                         styles.manualTile,
-                        currentRoute === 'home' && { backgroundColor: `${colors.primary}15` }
+                        currentRoute === 'home' && {backgroundColor: `${colors.primary}15`}
                     ]}
                     onPress={() => navigateDrawerRoute('home')}
                 >
@@ -162,11 +179,11 @@ function CustomDrawerContent(props: any) {
                     </Text>
                 </TouchableOpacity>
 
-                <View style={[styles.sectionDivider, { backgroundColor: colors.border }]} />
+                <View style={[styles.sectionDivider, {backgroundColor: colors.border}]}/>
 
                 {/* Section Groupe Actif */}
-                <View style={{ zIndex: 5000, overflow: 'visible' }}>
-                    <Text style={[styles.sectionLabel, { color: colors.subtext }]}>Groupe Actif</Text>
+                <View style={{zIndex: 5000, overflow: 'visible'}}>
+                    <Text style={[styles.sectionLabel, {color: colors.subtext}]}>Groupe Actif</Text>
                     <View style={styles.dropdownWrapper}>
                         <CustomDropdown<GroceryGroup>
                             data={groups}
@@ -177,14 +194,14 @@ function CustomDrawerContent(props: any) {
                                 props.navigation?.closeDrawer?.();
                                 router.replace({
                                     pathname: '/drawer/list_selection',
-                                    params: { groupId: group.id, refreshKey: Date.now().toString() }
+                                    params: {groupId: group.id, refreshKey: Date.now().toString()}
                                 });
                             }}
                             getLabel={(item) => item.name}
                             getValue={(item) => item.id}
                             renderCustomItem={(item) => (
                                 <View style={styles.customRow}>
-                                    <Text style={[styles.itemName, { color: colors.text }]}>{item.name}</Text>
+                                    <Text style={[styles.itemName, {color: colors.text}]}>{item.name}</Text>
                                     {item.isShared && (
                                         <View style={styles.badge}>
                                             <Text style={styles.badgeText}>Partagé</Text>
@@ -198,13 +215,13 @@ function CustomDrawerContent(props: any) {
                 <TouchableOpacity
                     style={[
                         styles.manualTile,
-                        currentRoute === 'meal-plan' && { backgroundColor: `${colors.primary}15` }
+                        currentRoute === 'meal-plan' && {backgroundColor: `${colors.primary}15`}
                     ]}
                     onPress={() => {
                         props.navigation?.closeDrawer?.();
                         router.push({
                             pathname: '/drawer/meal-plan',
-                            params: effectiveGroupId ? { groupId: effectiveGroupId } : {},
+                            params: effectiveGroupId ? {groupId: effectiveGroupId} : {},
                         });
                     }}
                 >
@@ -229,8 +246,8 @@ function CustomDrawerContent(props: any) {
                     style={styles.drawerTile}
                     onPress={() => setNewGroupModalVisible(true)}
                 >
-                    <Ionicons name="add-circle-outline" size={22} color={colors.primary} />
-                    <Text style={[styles.tileText, { color: colors.text }]}>Créer un groupe</Text>
+                    <Ionicons name="add-circle-outline" size={22} color={colors.primary}/>
+                    <Text style={[styles.tileText, {color: colors.text}]}>Créer un groupe</Text>
                 </TouchableOpacity>
 
                 {/* Tuile Invitations Reçues */}
@@ -241,10 +258,10 @@ function CustomDrawerContent(props: any) {
                         props.setInvitationModalVisible(true);
                     }}
                 >
-                    <Ionicons name="mail-outline" size={22} color="orange" />
-                    <Text style={[styles.tileText, { color: colors.text }]}>Invitations reçues</Text>
+                    <Ionicons name="mail-outline" size={22} color="orange"/>
+                    <Text style={[styles.tileText, {color: colors.text}]}>Invitations reçues</Text>
                     {pendingInvites.length > 0 && (
-                        <View style={[styles.badge, { backgroundColor: colors.primary || 'orange' }]}>
+                        <View style={[styles.badge, {backgroundColor: colors.primary || 'orange'}]}>
                             <Text style={styles.badgeText}>{pendingInvites.length}</Text>
                         </View>
                     )}
@@ -265,7 +282,7 @@ function CustomDrawerContent(props: any) {
                         <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
                             <KeyboardAvoidingView
                                 behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-                                style={{ width: '100%', alignItems: 'center' }}
+                                style={{width: '100%', alignItems: 'center'}}
                             >
                                 <TouchableOpacity
                                     activeOpacity={1}
@@ -275,15 +292,20 @@ function CustomDrawerContent(props: any) {
                                     }]}
                                 >
                                     <View style={styles.modalHeader}>
-                                        <Text style={[styles.modalHeaderTitle, { color: colors.text }]}>Nouveau groupe</Text>
+                                        <Text style={[styles.modalHeaderTitle, {color: colors.text}]}>Nouveau
+                                            groupe</Text>
                                         <TouchableOpacity onPress={() => setNewGroupModalVisible(false)}>
-                                            <Ionicons name="close" size={24} color={colors.subtext} />
+                                            <Ionicons name="close" size={24} color={colors.subtext}/>
                                         </TouchableOpacity>
                                     </View>
 
-                                    <Text style={[styles.inputLabel, { color: colors.text }]}>Nom du groupe</Text>
+                                    <Text style={[styles.inputLabel, {color: colors.text}]}>Nom du groupe</Text>
                                     <TextInput
-                                        style={[styles.textInput, { color: colors.text, borderColor: colors.border, backgroundColor: colors.inputBg || 'rgba(255,255,255,0.05)' }]}
+                                        style={[styles.textInput, {
+                                            color: colors.text,
+                                            borderColor: colors.border,
+                                            backgroundColor: colors.inputBg || 'rgba(255,255,255,0.05)'
+                                        }]}
                                         placeholder="Ex: Maison, Chalet..."
                                         placeholderTextColor={colors.subtext}
                                         value={newGroupName}
@@ -291,24 +313,26 @@ function CustomDrawerContent(props: any) {
                                     />
 
                                     <View style={styles.switchContainer}>
-                                        <View style={{ flex: 1, paddingRight: 8 }}>
-                                            <Text style={[styles.switchLabel, { color: colors.text }]}>Groupe public / partagé</Text>
-                                            <Text style={{ color: colors.subtext, fontSize: 12 }}>Permet d'inviter d'autres membres à voir la liste.</Text>
+                                        <View style={{flex: 1, paddingRight: 8}}>
+                                            <Text style={[styles.switchLabel, {color: colors.text}]}>Groupe public /
+                                                partagé</Text>
+                                            <Text style={{color: colors.subtext, fontSize: 12}}>Permet d'inviter
+                                                d'autres membres à voir la liste.</Text>
                                         </View>
                                         <Switch
                                             value={isGroupShared}
                                             onValueChange={setIsGroupShared}
-                                            trackColor={{ false: "#767577", true: colors.primary }}
+                                            trackColor={{false: "#767577", true: colors.primary}}
                                         />
                                     </View>
 
                                     <TouchableOpacity
-                                        style={[styles.submitButton, { backgroundColor: colors.primary }]}
+                                        style={[styles.submitButton, {backgroundColor: colors.primary}]}
                                         onPress={handleCreateGroupSubmit}
                                         disabled={isCreating || !newGroupName.trim()}
                                     >
                                         {isCreating ? (
-                                            <ActivityIndicator size="small" color="white" />
+                                            <ActivityIndicator size="small" color="white"/>
                                         ) : (
                                             <Text style={styles.submitButtonText}>Créer le groupe</Text>
                                         )}
@@ -334,7 +358,7 @@ function CustomDrawerContent(props: any) {
                         <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
                             <KeyboardAvoidingView
                                 behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-                                style={{ width: '100%', alignItems: 'center' }}
+                                style={{width: '100%', alignItems: 'center'}}
                             >
                                 <TouchableOpacity
                                     activeOpacity={1}
@@ -344,18 +368,19 @@ function CustomDrawerContent(props: any) {
                                     }]}
                                 >
                                     <View style={styles.modalHeader}>
-                                        <Text style={[styles.modalHeaderTitle, { color: colors.text }]}>Invitations</Text>
+                                        <Text style={[styles.modalHeaderTitle, {color: colors.text}]}>Invitations</Text>
                                         <TouchableOpacity onPress={() => props.setInvitationModalVisible(false)}>
-                                            <Ionicons name="close" size={24} color={colors.subtext} />
+                                            <Ionicons name="close" size={24} color={colors.subtext}/>
                                         </TouchableOpacity>
                                     </View>
 
                                     {pendingInvites.length === 0 ? (
                                         <View style={styles.centeredEmptyState}>
-                                            <View style={[styles.iconCircle, { backgroundColor: `${colors.text}10` }]}>
-                                                <Ionicons name="mail-open-outline" size={32} color="orange" />
+                                            <View style={[styles.iconCircle, {backgroundColor: `${colors.text}10`}]}>
+                                                <Ionicons name="mail-open-outline" size={32} color="orange"/>
                                             </View>
-                                            <Text style={[styles.emptyText, { color: colors.text }]}>Aucune invitation en attente</Text>
+                                            <Text style={[styles.emptyText, {color: colors.text}]}>Aucune invitation en
+                                                attente</Text>
                                             <Text style={{
                                                 color: colors.subtext,
                                                 fontSize: 13,
@@ -369,42 +394,47 @@ function CustomDrawerContent(props: any) {
                                         <FlatList
                                             data={pendingInvites}
                                             keyExtractor={(item) => item.groupId}
-                                            ItemSeparatorComponent={() => <View style={{ height: 12 }} />}
-                                            style={{ maxHeight: 400 }}
+                                            ItemSeparatorComponent={() => <View style={{height: 12}}/>}
+                                            style={{maxHeight: 400}}
                                             showsVerticalScrollIndicator={false}
-                                            renderItem={({ item }) => (
+                                            renderItem={({item}) => (
                                                 <View style={[styles.inviteCard, {
                                                     backgroundColor: colors.inputBg || '#1e1e1e',
                                                     borderColor: colors.border
                                                 }]}>
-                                                    <View style={[styles.cardAccentStrip, { backgroundColor: colors.primary }]} />
+                                                    <View
+                                                        style={[styles.cardAccentStrip, {backgroundColor: colors.primary}]}/>
 
                                                     <View style={styles.inviteCardContent}>
-                                                        <View style={{ flex: 1, marginRight: 8 }}>
-                                                            <Text style={[styles.inviteGroupName, { color: colors.text }]} numberOfLines={1}>
+                                                        <View style={{flex: 1, marginRight: 8}}>
+                                                            <Text style={[styles.inviteGroupName, {color: colors.text}]}
+                                                                  numberOfLines={1}>
                                                                 {item.GroupName ?? 'Groupe sans nom'}
                                                             </Text>
-                                                            <Text style={[styles.inviteOwner, { color: colors.subtext }]} numberOfLines={1}>
+                                                            <Text style={[styles.inviteOwner, {color: colors.subtext}]}
+                                                                  numberOfLines={1}>
                                                                 De : {item.OwnerEmail}
                                                             </Text>
                                                         </View>
 
                                                         <View style={styles.inviteActionContainer}>
                                                             {processingId === item.groupId ? (
-                                                                <ActivityIndicator size="small" color={colors.primary} style={{ marginRight: 12 }} />
+                                                                <ActivityIndicator size="small" color={colors.primary}
+                                                                                   style={{marginRight: 12}}/>
                                                             ) : (
                                                                 <>
                                                                     <TouchableOpacity
                                                                         onPress={() => handleResponse(item.groupId, 'accepted')}
                                                                         style={[styles.actionPillButton, styles.acceptPill]}
                                                                     >
-                                                                        <Ionicons name="checkmark" size={18} color="white" />
+                                                                        <Ionicons name="checkmark" size={18}
+                                                                                  color="white"/>
                                                                     </TouchableOpacity>
                                                                     <TouchableOpacity
                                                                         onPress={() => handleResponse(item.groupId, 'declined')}
                                                                         style={[styles.actionPillButton, styles.declinePill]}
                                                                     >
-                                                                        <Ionicons name="close" size={18} color="white" />
+                                                                        <Ionicons name="close" size={18} color="white"/>
                                                                     </TouchableOpacity>
                                                                 </>
                                                             )}
@@ -424,7 +454,7 @@ function CustomDrawerContent(props: any) {
                 <TouchableOpacity
                     style={[
                         styles.manualTile,
-                        currentRoute === 'settings' && { backgroundColor: `${colors.primary}15` }
+                        currentRoute === 'settings' && {backgroundColor: `${colors.primary}15`}
                     ]}
                     onPress={() => navigateDrawerRoute('settings')}
                 >
@@ -457,10 +487,10 @@ export function useLayoutAction() {
 }
 
 export default function DrawerLayout() {
-    const { joinGroup } = useSocket();
+    const {joinGroup} = useSocket();
     const [invitationModalVisible, setInvitationModalVisible] = useState(false);
-    const { activeGroupId } = useGroups();
-    const { colors } = useTheme();
+    const {activeGroupId} = useGroups();
+    const {colors} = useTheme();
     const log = logger.scope('DrawerLayoutView');
 
     const openInvitationModal = () => {
@@ -491,7 +521,7 @@ export default function DrawerLayout() {
     useSocketEvent('list_created', handleListAdded);
 
     return (
-        <LayoutContext.Provider value={{ openInvitationModal }}>
+        <LayoutContext.Provider value={{openInvitationModal}}>
             <DrawerErrorBoundary fallbackBg={colors.background} textColor={colors.text} primaryColor={colors.primary}>
                 <Drawer
                     drawerContent={(props) => (
@@ -502,31 +532,35 @@ export default function DrawerLayout() {
                         />
                     )}
                     screenOptions={{
-                        headerStyle: { backgroundColor: colors.primary },
+                        headerStyle: {backgroundColor: colors.primary},
                         headerTintColor: colors.text,
-                        drawerStyle: { backgroundColor: colors.card },
+                        drawerStyle: {backgroundColor: colors.card},
                         drawerActiveTintColor: colors.primary,
                         drawerInactiveTintColor: colors.subtext,
                     }}
                 >
-                    <Drawer.Screen name="home" options={{ title: "Dashboard" }} />
-                    <Drawer.Screen name="list_selection" options={{ title: "Lists" }} />
+                    <Drawer.Screen name="home" options={{title: "Dashboard"}}/>
+                    <Drawer.Screen name="list_selection" options={{title: "Lists"}}/>
                     <Drawer.Screen
                         name="grocery_list_view"
-                        options={{ title: "Items", drawerItemStyle: { display: 'none' } }}
+                        options={{title: "Items", drawerItemStyle: {display: 'none'}}}
                     />
                     <Drawer.Screen
                         name="settings"
-                        options={{ title: "Paramètres", drawerItemStyle: { display: 'none' } }}
+                        options={{title: "Paramètres", drawerItemStyle: {display: 'none'}}}
                     />
                     <Drawer.Screen
                         name="AddMemberScreen"
-                        options={{ title: "Ajouter un membre", drawerItemStyle: { display: 'none' } }}
+                        options={{title: "Ajouter un membre", drawerItemStyle: {display: 'none'}}}
                     />
                     <Drawer.Screen
-                    name="meal-plan"
-                    options={{ title: "Meal Planning", drawerItemStyle: { display: 'none' } }}
-                />
+                        name="meal-plan"
+                        options={{title: "Meal Planning", drawerItemStyle: {display: 'none'}}}
+                    />
+                    <Drawer.Screen
+                        name="pantry"
+                        options={{title: "Pantry", drawerItemStyle: {display: 'none'}}}
+                    />
                 </Drawer>
             </DrawerErrorBoundary>
         </LayoutContext.Provider>
@@ -541,7 +575,7 @@ const styles = StyleSheet.create({
         borderWidth: 1,
         elevation: 24,
         shadowColor: '#000',
-        shadowOffset: { width: 0, height: 10 },
+        shadowOffset: {width: 0, height: 10},
         shadowOpacity: 0.3,
         shadowRadius: 12
     },
@@ -589,7 +623,7 @@ const styles = StyleSheet.create({
         overflow: 'hidden',
         elevation: 1,
         shadowColor: '#000',
-        shadowOffset: { width: 0, height: 1 },
+        shadowOffset: {width: 0, height: 1},
         shadowOpacity: 0.1,
         shadowRadius: 2
     },

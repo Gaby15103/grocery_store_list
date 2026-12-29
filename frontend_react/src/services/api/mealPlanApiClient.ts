@@ -121,6 +121,19 @@ class MealPlanApiClient extends BaseApi {
             path: `/groups/${groupId}/meal-plans/${planId}/restore`,
         });
     }
+
+    async exportRecipeToApp(groupId: string, param2: {
+        title: string;
+        sourceUrl: string | null;
+        calories: number | null;
+        proteinG: number | null;
+        spiceLevel: "none" | "mild" | "medium" | "hot" | null;
+        notes: string | null;
+        steps: any[];
+        ingredients: { name: string; qty: string; unit: string; storeType: string }[]
+    }) {
+        throw new Error("Not implemented");
+    }
 }
 
 export const mealPlanApiClient = new MealPlanApiClient();

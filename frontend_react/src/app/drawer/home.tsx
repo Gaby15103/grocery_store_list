@@ -15,7 +15,7 @@ import { useLayoutAction } from './_layout';
 export default function HomeScreen() {
     const { openInvitationModal } = useLayoutAction();
 
-    const {groups, changeActiveGroup} = useGroups();
+    const {groups, activeGroupId, changeActiveGroup} = useGroups();
     const {isLoggedIn, userProfile, refreshSocialData} = useAuth();
     const {colors} = useTheme();
     const router = useRouter();
@@ -164,6 +164,37 @@ export default function HomeScreen() {
                     </Text>
                     <Text style={[styles.bannerSubtitle, { color: colors.subtext }]}>
                         Générer des recettes et importer les ingrédients manquants
+                    </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={20} color={colors.subtext} />
+            </TouchableOpacity>
+            <TouchableOpacity
+                style={[
+                    styles.mealPlanBanner,
+                    {
+                        backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                        borderColor: '#10b981',
+                    },
+                ]}
+                onPress={async () => {
+                    const targetGroupId = activeGroupId || groups[0]?.id;
+                    if (targetGroupId) {
+                        await changeActiveGroup(targetGroupId);
+                    }
+                    router.push({
+                        pathname: '/drawer/pantry',
+                        params: targetGroupId ? { groupId: targetGroupId } : {},
+                    });
+                }}
+                activeOpacity={0.75}
+            >
+                <Ionicons name="nutrition-outline" size={26} color="#10b981" />
+                <View style={styles.bannerTextContainer}>
+                    <Text style={[styles.bannerTitle, { color: colors.text }]}>
+                        Garde-manger
+                    </Text>
+                    <Text style={[styles.bannerSubtitle, { color: colors.subtext }]}>
+                        Stocks de base du garde-manger et du réfrigérateur
                     </Text>
                 </View>
                 <Ionicons name="chevron-forward" size={20} color={colors.subtext} />

@@ -21,6 +21,7 @@ import {useGroups} from '@/context/groupContext';
 import {useItems} from '@/context/itemContext';
 import {useMealPlan} from '@/context/mealPlanContext';
 import {MealPlanRecipe, RecipeIngredient, SpiceLevel, StoreType} from '@/types/models';
+import {mealPlanApiClient} from "@/services/api/mealPlanApiClient";
 
 type TabKey = 'plan' | 'config';
 type SwapReasonKey = 'too_similar' | 'too_spicy' | 'too_long';
