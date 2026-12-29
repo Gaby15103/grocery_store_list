@@ -1,90 +1,39 @@
-import React, {useMemo, useState} from 'react';
-import {Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View,} from 'react-native';
+import React, {useCallback, useEffect, useMemo, useState} from 'react';
+import {AppState, RefreshControl} from 'react-native';
+import {useFocusEffect} from 'expo-router';
+import {
+    ActivityIndicator,
+    Alert,
+    Linking,
+    Modal,
+    Pressable,
+    ScrollView,
+    StyleSheet,
+    Switch,
+    Text,
+    TextInput,
+    View,
+} from 'react-native';
 import {Stack, useLocalSearchParams, useRouter} from 'expo-router';
 import {Ionicons} from '@expo/vector-icons';
 import {useTheme} from '@/context/themeContext';
-import {SpiceLevel, StoreType} from '@/types/models';
+import {useGroups} from '@/context/groupContext';
+import {useItems} from '@/context/itemContext';
+import {useMealPlan} from '@/context/mealPlanContext';
+import {MealPlanRecipe, RecipeIngredient, SpiceLevel, StoreType} from '@/types/models';
 
 type TabKey = 'plan' | 'config';
-type SwapReasonKey = 'too_similar' | 'too_spicy' | 'too_long' | 'custom_url';
+type SwapReasonKey = 'too_similar' | 'too_spicy' | 'too_long';
 
-interface StyleOption {
-    id: string;
-    label: string;
-    enabled: boolean;
-}
-
-interface MockIngredient {
-    name: string;
-    qty: string;
-    unit: string;
-    storeType: StoreType;
-    checked: boolean;
-    substitutedFor?: string;
-}
-
-interface MockRecipe {
-    id: string;
-    day: string;
-    title: string;
-    style: string;
-    spiceLevel: SpiceLevel;
-    calories: number;
-    proteinG: number;
-    prepMin: number;
-    isLocked: boolean;
-    sourceUrl?: string;
-    notes?: string;
-    ingredients: MockIngredient[];
-}
-
-const INITIAL_STYLES: StyleOption[] = [
-    {id: 'asian', label: 'Asiatique', enabled: true},
-    {id: 'mexican', label: 'Mexicain', enabled: true},
-    {id: 'italian', label: 'Italien', enabled: true},
-    {id: 'mediterranean', label: 'Méditerranéen', enabled: false},
-    {id: 'comfort', label: 'Réconfortant', enabled: true},
-    {id: 'quick', label: 'Rapide (< 25 min)', enabled: true},
-    {id: 'veg', label: 'Végétarien', enabled: false},
-    {id: 'bbq', label: 'Grill / BBQ', enabled: false},
-];
-
-const INITIAL_RECIPES: MockRecipe[] = [
-    {
-        id: 'r1',
-        day: 'Lundi',
-        title: 'Bol poulet teriyaki & riz jasmin',
-        style: 'Asiatique',
-        spiceLevel: 'mild',
-        calories: 620,
-        proteinG: 44,
-        prepMin: 25,
-        isLocked: false,
-        sourceUrl: 'https://recipes.gaby15103.org/recipes',
-        notes: 'Garder un peu de sauce à part.',
-        ingredients: [
-            {name: 'Poitrine de poulet', qty: '600', unit: 'g', storeType: 'costco', checked: false},
-            {name: 'Riz jasmin', qty: '2', unit: 'tasses', storeType: 'costco', checked: true},
-            {name: 'Brocoli', qty: '1', unit: 'tête', storeType: 'grocery', checked: false},
-            {name: 'Sauce teriyaki', qty: '1', unit: 'bouteille', storeType: 'grocery', checked: false},
-        ],
-    },
-    {
-        id: 'r2',
-        day: 'Mardi',
-        title: 'Tacos bœuf épicé & salsa mangue',
-        style: 'Mexicain',
-        spiceLevel: 'medium',
-        calories: 580,
-        proteinG: 36,
-        prepMin: 20,
-        isLocked: true,
-        ingredients: [
-            {name: 'Bœuf haché maigre', qty: '500', unit: 'g', storeType: 'costco', checked: false},
-            {name: 'Tortillas de maïs', qty: '12', unit: 'u', storeType: 'grocery', checked: false},
-            {name: 'Mangue', qty: '1', unit: 'u', storeType: 'grocery', checked: false},
-        ],
-    },
+const DEFAULT_STYLE_CATALOG = [
+    'Asiatique',
+    'Mexicain',
+    'Italien',
+    'Méditerranéen',
+    'Réconfortant',
+    'Rapide (< 25 min)',
+    'Végétarien',
+    'Grill / BBQ',
 ];
 
 const SPICE_OPTIONS: { value: SpiceLevel; label: string }[] = [
@@ -98,33 +47,112 @@ const SWAP_REASONS: { key: SwapReasonKey; label: string }[] = [
     {key: 'too_similar', label: 'Trop répétitif'},
     {key: 'too_spicy', label: 'Trop épicé'},
     {key: 'too_long', label: 'Trop long'},
-    {key: 'custom_url', label: 'Remplacer par mon URL / note'},
 ];
+
+const ingKey = (recipeId: string, idx: number, name: string) =>
+    `${recipeId}:${idx}:${name.trim().toLowerCase()}`;
+
+function RecipeLinkPreview({ url, colors }: { url: string; colors: any }) {
+    let host = url;
+    let path = '';
+    try {
+        const parsed = new URL(url);
+        host = parsed.hostname;
+        path = parsed.pathname === '/' ? '' : parsed.pathname;
+    } catch {
+        // keep raw url if malformed
+    }
+
+    const isOwnRecipeSite = host.includes('gaby15103.org') || host.includes('recipe');
+
+    return (
+        <Pressable
+            onPress={() => void Linking.openURL(url)}
+            style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 8,
+                padding: 8,
+                borderRadius: 8,
+                borderWidth: 1,
+                borderColor: colors.border,
+                backgroundColor: colors.background,
+                marginTop: 4,
+            }}
+        >
+            <Ionicons
+                name={isOwnRecipeSite ? 'book-outline' : 'link-outline'}
+                size={15}
+                color={colors.primary}
+            />
+            <View style={{ flex: 1 }}>
+                <Text style={{ color: colors.text, fontSize: 11, fontWeight: '700' }} numberOfLines={1}>
+                    {isOwnRecipeSite ? 'Recette maison' : 'Lien de référence'} · {host}
+                </Text>
+                {path ? (
+                    <Text style={{ color: colors.subtext, fontSize: 10 }} numberOfLines={1}>
+                        {path}
+                    </Text>
+                ) : null}
+            </View>
+            <Ionicons name="open-outline" size={14} color={colors.subtext} />
+        </Pressable>
+    );
+}
 
 export default function MealPlanScreen() {
     const router = useRouter();
-    const {listId = ''} = useLocalSearchParams<{ groupId?: string; listId?: string }>();
+    const {groupId: paramGroupId, listId = ''} = useLocalSearchParams<{
+        groupId?: string;
+        listId?: string;
+    }>();
+    const {activeGroupId} = useGroups();
     const {colors} = useTheme();
 
-    const [activeTab, setActiveTab] = useState<TabKey>('plan');
-    const [recipes, setRecipes] = useState<MockRecipe[]>(INITIAL_RECIPES);
-    const [expandedId, setExpandedId] = useState<string | null>('r1');
+    const groupId = paramGroupId || activeGroupId || '';
 
-    // Preferences & overflow-safe ingredient lists
-    const [stylesList, setStylesList] = useState<StyleOption[]>(INITIAL_STYLES);
+    const {
+        currentPlan,
+        preferences,
+        history,
+        isLoading,
+        isLoadingHistory,
+        isGenerating,
+        activeJobId,
+        jobStatusText,
+        swappingRecipeId,
+        errorMessage,
+        loadMealPlan,
+        loadHistory,
+        restorePlanVersion,
+        savePreferences,
+        generateWeeklyPlan,
+        swapSingleRecipe,
+        updateRecipeMeta,
+        importIngredientsToList,
+    } = useMealPlan();
+    const {currentItems, loadItems} = useItems();
+
+    const [activeTab, setActiveTab] = useState<TabKey>('plan');
+    const [expandedId, setExpandedId] = useState<string | null>(null);
+    const [checkedKeys, setCheckedKeys] = useState<Record<string, boolean>>({});
+    const [isImporting, setIsImporting] = useState(false);
+    const [isSavingPrefs, setIsSavingPrefs] = useState(false);
+
+    // Preferences draft synced from backend `preferences`
+    const [enabledStyles, setEnabledStyles] = useState<string[]>(DEFAULT_STYLE_CATALOG.slice(0, 4));
+    const [customStyles, setCustomStyles] = useState<string[]>([]);
     const [newStyleInput, setNewStyleInput] = useState('');
-    const [pantryList, setPantryList] = useState<string[]>([
-        'Riz jasmin', 'Huile sésame', 'Sauce soja', 'Ail', 'Oignons', 'Sel', 'Poivre', 'Vinaigre riz', 'Miel', 'Gingembre', 'Œufs',
-    ]);
-    const [mustUseList, setMustUseList] = useState<string[]>(['Poulet']);
-    const [excludeList, setExcludeList] = useState<string[]>(['Olives', 'Céleri']);
+
+    const [pantryList, setPantryList] = useState<string[]>([]);
+    const [mustUseList, setMustUseList] = useState<string[]>([]);
+    const [excludeList, setExcludeList] = useState<string[]>([]);
     const [pantryFilter, setPantryFilter] = useState('');
     const [pantryExpanded, setPantryExpanded] = useState(false);
-
     const [pantryInput, setPantryInput] = useState('');
     const [mustUseInput, setMustUseInput] = useState('');
     const [excludeInput, setExcludeInput] = useState('');
-    const [spiceLevel, setSpiceLevel] = useState<SpiceLevel>('mild');
+    const [spiceLevel, setSpiceLevel] = useState<SpiceLevel>('medium');
     const [mealCount, setMealCount] = useState(5);
 
     // Quick add ingredient inside a recipe
@@ -132,17 +160,140 @@ export default function MealPlanScreen() {
     const [quickIngQty, setQuickIngQty] = useState('');
     const [quickIngStore, setQuickIngStore] = useState<StoreType>('grocery');
 
-    // Guided swap / override modal (structured, not raw chat)
-    const [swapTarget, setSwapTarget] = useState<MockRecipe | null>(null);
+    // Guided swap modal
+    const [swapTarget, setSwapTarget] = useState<MealPlanRecipe | null>(null);
     const [swapReason, setSwapReason] = useState<SwapReasonKey>('too_similar');
-    const [overrideUrl, setOverrideUrl] = useState('');
-    const [overrideNote, setOverrideNote] = useState('');
+    const [swapNote, setSwapNote] = useState('');
 
-    // Add alongside your other modal states in MealPlanScreen
-    const [editTarget, setEditTarget] = useState<MockRecipe | null>(null);
+    // Edit link & note modal
+    const [editTarget, setEditTarget] = useState<MealPlanRecipe | null>(null);
     const [editTitle, setEditTitle] = useState('');
     const [editUrl, setEditUrl] = useState('');
     const [editNote, setEditNote] = useState('');
+
+    const [isRefreshing, setIsRefreshing] = useState(false);
+    const [historyModalOpen, setHistoryModalOpen] = useState(false);
+    const [selectedHistoryWeek, setSelectedHistoryWeek] = useState<string | null>(null);
+    const [restoringPlanId, setRestoringPlanId] = useState<string | null>(null);
+    const [expandedHistoryPlanId, setExpandedHistoryPlanId] = useState<string | null>(null);
+    const [exportingRecipeId, setExportingRecipeId] = useState<string | null>(null);
+
+    const handleExportToRecipeApp = useCallback(
+        async (recipe: MealPlanRecipe) => {
+            if (!groupId) return;
+            setExportingRecipeId(recipe.id);
+            try {
+                await mealPlanApiClient.exportRecipeToApp?.(groupId, {
+                    title: recipe.title,
+                    sourceUrl: recipe.sourceUrl ?? null,
+                    calories: recipe.calories ?? null,
+                    proteinG: recipe.proteinG ?? null,
+                    spiceLevel: recipe.spiceLevel ?? null,
+                    notes: recipe.notes ?? null,
+                    steps: [],
+                    ingredients: (recipe.ingredientsJson ?? []).map((ing) => ({
+                        name: ing.name,
+                        qty: ing.qty ?? '',
+                        unit: ing.unit ?? '',
+                        storeType: ing.storeType === 'costco' ? 'costco' : 'grocery',
+                    })),
+                });
+                Alert.alert('Exporté', `"${recipe.title}" envoyé vers l'application de recettes.`);
+            } catch (e: any) {
+                Alert.alert('Erreur', e?.message || "Export impossible vers l'application de recettes.");
+            } finally {
+                setExportingRecipeId(null);
+            }
+        },
+        [groupId]
+    );
+
+    const openHistoryModal = useCallback(() => {
+        setHistoryModalOpen(true);
+        if (groupId && groupId !== 'default') {
+            void loadHistory(groupId);
+        }
+    }, [groupId, loadHistory]);
+
+    const handleRestoreVersion = useCallback(
+        async (planId: string) => {
+            if (!groupId) return;
+            setRestoringPlanId(planId);
+            try {
+                await restorePlanVersion(groupId, planId);
+                setHistoryModalOpen(false);
+                setCheckedKeys({});
+                setActiveTab('plan');
+            } catch (e: any) {
+                Alert.alert('Erreur', e?.message || 'Restauration impossible.');
+            } finally {
+                setRestoringPlanId(null);
+            }
+        },
+        [groupId, restorePlanVersion]
+    );
+
+    const refreshData = useCallback(async () => {
+        if (!groupId || groupId === 'default') return;
+        await loadMealPlan(groupId);
+        if (listId) {
+            await loadItems(listId, groupId);
+        }
+    }, [groupId, listId, loadMealPlan, loadItems]);
+
+    useFocusEffect(
+        useCallback(() => {
+            void refreshData();
+        }, [refreshData])
+    );
+    useEffect(() => {
+        const sub = AppState.addEventListener('change', (state) => {
+            if (state === 'active') {
+                void refreshData();
+            }
+        });
+        return () => sub.remove();
+    }, [refreshData]);
+
+    const onPullRefresh = useCallback(async () => {
+        setIsRefreshing(true);
+        try {
+            await refreshData();
+        } finally {
+            setIsRefreshing(false);
+        }
+    }, [refreshData]);
+
+    useEffect(() => {
+        if (!groupId || groupId === 'default') return;
+        void loadMealPlan(groupId);
+        if (listId) {
+            void loadItems(listId, groupId);
+        }
+    }, [groupId, listId, loadMealPlan, loadItems]);
+
+    useEffect(() => {
+        if (!preferences) return;
+        const prefsStyles = preferences.preferredStyles ?? [];
+        setEnabledStyles(prefsStyles);
+        setCustomStyles((prev) => {
+            const extra = prefsStyles.filter((s) => !DEFAULT_STYLE_CATALOG.includes(s));
+            return Array.from(new Set([...prev, ...extra]));
+        });
+        setExcludeList(preferences.dislikes ?? []);
+        setSpiceLevel(preferences.spiceLevel ?? 'medium');
+        const ext = preferences as unknown as {
+            pantryItems?: string[];
+            mustUseIngredients?: string[];
+        };
+        if (Array.isArray(ext.pantryItems)) setPantryList(ext.pantryItems);
+        if (Array.isArray(ext.mustUseIngredients)) setMustUseList(ext.mustUseIngredients);
+    }, [preferences]);
+
+    const allStyles = useMemo(
+        () => Array.from(new Set([...DEFAULT_STYLE_CATALOG, ...customStyles])),
+        [customStyles]
+    );
 
     const filteredPantry = useMemo(() => {
         const q = pantryFilter.trim().toLowerCase();
@@ -150,19 +301,47 @@ export default function MealPlanScreen() {
         return pantryExpanded ? base : base.slice(0, 6);
     }, [pantryList, pantryFilter, pantryExpanded]);
 
-    const missingCounts = useMemo(() => {
-        let grocery = 0;
-        let costco = 0;
-        recipes.forEach((r) => {
-            r.ingredients.forEach((ing) => {
-                if (!ing.checked) {
-                    if (ing.storeType === 'costco') costco += 1;
-                    else grocery += 1;
+    const pendingItemNames = useMemo(
+        () =>
+            new Set(
+                currentItems
+                    .filter((i) => i.status === 'pending')
+                    .map((i) => i.name.trim().toLowerCase())
+            ),
+        [currentItems]
+    );
+
+    const missingIngredients = useMemo<RecipeIngredient[]>(() => {
+        const recipes = currentPlan?.recipes ?? [];
+        const result: RecipeIngredient[] = [];
+        const seen = new Set<string>();
+
+        recipes.forEach((recipe) => {
+            (recipe.ingredientsJson ?? []).forEach((ing, idx) => {
+                const key = ingKey(recipe.id, idx, ing.name);
+                const norm = ing.name.trim().toLowerCase();
+                if (!checkedKeys[key] && !pendingItemNames.has(norm) && !seen.has(norm)) {
+                    seen.add(norm);
+                    result.push({
+                        ...ing,
+                        storeType: ing.storeType === 'costco' ? 'costco' : 'grocery',
+                    });
                 }
             });
         });
+
+        return result;
+    }, [currentPlan, checkedKeys, pendingItemNames]);
+
+    const counts = useMemo(() => {
+        let grocery = 0;
+        let costco = 0;
+        missingIngredients.forEach((ing) => {
+            if (ing.storeType === 'costco') costco += 1;
+            else grocery += 1;
+        });
         return {grocery, costco, total: grocery + costco};
-    }, [recipes]);
+    }, [missingIngredients]);
 
     const addChip = (
         raw: string,
@@ -175,104 +354,132 @@ export default function MealPlanScreen() {
         clear('');
     };
 
-    const openEditMetaModal = (recipe: MockRecipe) => {
+    const toggleStyle = (label: string) => {
+        setEnabledStyles((prev) =>
+            prev.includes(label) ? prev.filter((s) => s !== label) : [...prev, label]
+        );
+    };
+
+    const addCustomStyle = () => {
+        const label = newStyleInput.trim();
+        if (!label) return;
+        setCustomStyles((prev) => (prev.includes(label) ? prev : [...prev, label]));
+        setEnabledStyles((prev) => (prev.includes(label) ? prev : [...prev, label]));
+        setNewStyleInput('');
+    };
+
+    const handleSaveAndGenerate = async () => {
+        if (!groupId || isGenerating || activeJobId) return;
+        setIsSavingPrefs(true);
+        try {
+            await savePreferences(groupId, {
+                preferredStyles: enabledStyles,
+                dislikes: excludeList,
+                spiceLevel,
+                pantryItems: pantryList,
+                mustUseIngredients: mustUseList,
+            } as any);
+            await generateWeeklyPlan(groupId, {
+                count: mealCount,
+                includedIngredients: mustUseList,
+            });
+            setCheckedKeys({});
+            setActiveTab('plan');
+        } catch (e: any) {
+            Alert.alert('Erreur', e?.message || 'Impossible de mettre à jour le plan.');
+        } finally {
+            setIsSavingPrefs(false);
+        }
+    };
+
+    const handleSwapConfirm = async () => {
+        if (!swapTarget || !groupId) return;
+        const reason = [SWAP_REASONS.find((r) => r.key === swapReason)?.label, swapNote.trim()]
+            .filter(Boolean)
+            .join(' — ');
+        try {
+            await swapSingleRecipe(groupId, swapTarget.id, reason);
+            setSwapTarget(null);
+            setSwapNote('');
+        } catch (e: any) {
+            Alert.alert('Erreur', e?.message || 'Swap impossible.');
+        }
+    };
+
+    const openEditMetaModal = (recipe: MealPlanRecipe) => {
         setEditTarget(recipe);
         setEditTitle(recipe.title);
         setEditUrl(recipe.sourceUrl ?? '');
         setEditNote(recipe.notes ?? '');
     };
 
-    const saveRecipeMeta = () => {
-        if (!editTarget) return;
-        const cleanedUrl = editUrl.trim();
-        const cleanedNote = editNote.trim();
-
-        setRecipes((prev) =>
-            prev.map((r) =>
-                r.id === editTarget.id
-                    ? {
-                        ...r,
-                        title: editTitle.trim() || r.title,
-                        sourceUrl: cleanedUrl || undefined,
-                        notes: cleanedNote || undefined,
-                    }
-                    : r
-            )
-        );
-        setEditTarget(null);
+    const saveRecipeMeta = async () => {
+        if (!editTarget || !groupId) return;
+        try {
+            await updateRecipeMeta(groupId, editTarget.id, {
+                title: editTitle.trim() || editTarget.title,
+                sourceUrl: editUrl.trim() || null,
+                notes: editNote.trim() || null,
+            });
+            setEditTarget(null);
+        } catch (e: any) {
+            Alert.alert('Erreur', e?.message || 'Sauvegarde impossible.');
+        }
     };
 
-    const addCustomStyle = () => {
-        const label = newStyleInput.trim();
-        if (!label) return;
-        const id = `${label.toLowerCase().replace(/\s+/g, '-')}-${Date.now()}`;
-        setStylesList((prev) => [...prev, {id, label, enabled: true}]);
-        setNewStyleInput('');
+    const toggleLock = async (recipe: MealPlanRecipe) => {
+        if (!groupId) return;
+        try {
+            await updateRecipeMeta(groupId, recipe.id, {isLocked: !recipe.isLocked});
+        } catch (e: any) {
+            Alert.alert('Erreur', e?.message || 'Verrouillage impossible.');
+        }
     };
 
-    const toggleIngredient = (recipeId: string, idx: number) => {
-        setRecipes((prev) =>
-            prev.map((r) => {
-                if (r.id !== recipeId) return r;
-                return {
-                    ...r,
-                    ingredients: r.ingredients.map((ing, i) =>
-                        i === idx ? {...ing, checked: !ing.checked} : ing
-                    ),
-                };
-            })
-        );
+    const addRecipeIngredient = useCallback(
+        async (recipe: MealPlanRecipe) => {
+            const name = quickIngName.trim();
+            if (!name || !groupId) return;
+            const nextIngredients: RecipeIngredient[] = [
+                ...(recipe.ingredientsJson ?? []),
+                {
+                    name,
+                    qty: quickIngQty.trim() || '1',
+                    unit: '',
+                    typeId: null,
+                    storeType: quickIngStore,
+                },
+            ];
+            try {
+                await updateRecipeMeta(groupId, recipe.id, {ingredientsJson: nextIngredients} as any);
+                setQuickIngName('');
+                setQuickIngQty('');
+            } catch (e: any) {
+                Alert.alert('Erreur', e?.message || 'Ajout impossible.');
+            }
+        },
+        [groupId, quickIngName, quickIngQty, quickIngStore, updateRecipeMeta]
+    );
+
+    const handleImportMissing = async () => {
+        if (!groupId || !listId) {
+            Alert.alert('Liste requise', 'Ouvrez le plan depuis une liste pour importer.');
+            return;
+        }
+        if (!missingIngredients.length) return;
+        setIsImporting(true);
+        try {
+            await importIngredientsToList(listId, groupId, missingIngredients);
+            await loadItems(listId, groupId);
+            Alert.alert('Importé', `${missingIngredients.length} article(s) ajouté(s).`);
+        } catch (e: any) {
+            Alert.alert('Erreur', e?.message || 'Import impossible.');
+        } finally {
+            setIsImporting(false);
+        }
     };
 
-    const addRecipeIngredient = (recipeId: string) => {
-        const name = quickIngName.trim();
-        if (!name) return;
-        setRecipes((prev) =>
-            prev.map((r) => {
-                if (r.id !== recipeId) return r;
-                return {
-                    ...r,
-                    ingredients: [
-                        ...r.ingredients,
-                        {name, qty: quickIngQty.trim() || '1', unit: '', storeType: quickIngStore, checked: false},
-                    ],
-                };
-            })
-        );
-        setQuickIngName('');
-        setQuickIngQty('');
-    };
-
-    const openSwapModal = (recipe: MockRecipe) => {
-        setSwapTarget(recipe);
-        setSwapReason('too_similar');
-        setOverrideUrl(recipe.sourceUrl ?? '');
-        setOverrideNote(recipe.notes ?? '');
-    };
-
-    const applySwapOrOverride = () => {
-        if (!swapTarget) return;
-        setRecipes((prev) =>
-            prev.map((r) => {
-                if (r.id !== swapTarget.id) return r;
-                if (swapReason === 'custom_url') {
-                    return {
-                        ...r,
-                        sourceUrl: overrideUrl.trim() || r.sourceUrl,
-                        notes: overrideNote.trim() || r.notes,
-                    };
-                }
-                return {
-                    ...r,
-                    title: `${r.title} (variante ${swapReason.replace('_', ' ')})`,
-                    notes: overrideNote.trim() || r.notes,
-                };
-            })
-        );
-        setSwapTarget(null);
-    };
-
-    const enabledStylesCount = stylesList.filter((s) => s.enabled).length;
+    const recipes = currentPlan?.recipes ?? [];
 
     return (
         <View style={[styles.container, {backgroundColor: colors.background}]}>
@@ -284,6 +491,11 @@ export default function MealPlanScreen() {
                     headerLeft: () => (
                         <Pressable onPress={() => router.back()} style={styles.headerBtn}>
                             <Ionicons name="arrow-back" size={24} color={colors.text}/>
+                        </Pressable>
+                    ),
+                    headerRight: () => (
+                        <Pressable onPress={openHistoryModal} style={styles.headerBtn}>
+                            <Ionicons name="time-outline" size={22} color={colors.text}/>
                         </Pressable>
                     ),
                 }}
@@ -313,167 +525,210 @@ export default function MealPlanScreen() {
                     <Ionicons name="options-outline" size={18}
                               color={activeTab === 'config' ? colors.primary : colors.subtext}/>
                     <Text style={[styles.tabText, {color: activeTab === 'config' ? colors.primary : colors.subtext}]}>
-                        Préférences ({enabledStylesCount})
+                        Préférences ({enabledStyles.length})
                     </Text>
                 </Pressable>
             </View>
 
-            <ScrollView contentContainerStyle={styles.scrollContent}>
-                {activeTab === 'plan' ? (
-                    recipes.map((recipe) => {
-                        const expanded = expandedId === recipe.id;
-                        return (
-                            <View key={recipe.id}
-                                  style={[styles.card, {backgroundColor: colors.card, borderColor: colors.border}]}>
-                                <Pressable style={styles.cardHeader}
-                                           onPress={() => setExpandedId(expanded ? null : recipe.id)}>
-                                    <View style={{flex: 1}}>
-                                        <View style={styles.cardMetaRow}>
-                                            <Text style={[styles.dayBadge, {color: colors.primary}]}>{recipe.day}</Text>
-                                            <Text style={[styles.stylePill, {
-                                                backgroundColor: `${colors.primary}20`,
-                                                color: colors.primary
-                                            }]}>
-                                                {recipe.style}
-                                            </Text>
-                                        </View>
-                                        <Text style={[styles.cardTitle, {color: colors.text}]}>{recipe.title}</Text>
-                                        <Text style={[styles.cardSub, {color: colors.subtext}]}>
-                                            {recipe.calories} kcal · {recipe.proteinG}g prot. · {recipe.prepMin} min
-                                        </Text>
-                                        {recipe.notes ? (
-                                            <Text style={[styles.noteText, {color: colors.subtext}]} numberOfLines={2}>
-                                                Note : {recipe.notes}
-                                            </Text>
-                                        ) : null}
-                                    </View>
-                                    <View style={styles.cardActions}>
-                                        <Pressable
-                                            onPress={() =>
-                                                setRecipes((prev) =>
-                                                    prev.map((r) => (r.id === recipe.id ? {
-                                                        ...r,
-                                                        isLocked: !r.isLocked
-                                                    } : r))
-                                                )
-                                            }
-                                            style={styles.iconBtn}
-                                        >
-                                            <Ionicons
-                                                name={recipe.isLocked ? 'lock-closed' : 'lock-open-outline'}
-                                                size={20}
-                                                color={recipe.isLocked ? colors.primary : colors.subtext}
-                                            />
-                                        </Pressable>
-                                        <Pressable onPress={() => openSwapModal(recipe)} style={styles.iconBtn}>
-                                            <Ionicons name="swap-horizontal" size={20} color={colors.text}/>
-                                        </Pressable>
-                                        <Pressable onPress={() => openEditMetaModal(recipe)} style={styles.iconBtn}>
-                                            <Ionicons name="create-outline" size={20} color={colors.text}/>
-                                        </Pressable>
-                                    </View>
-                                </Pressable>
+            {errorMessage ? (
+                <View style={[styles.errorBanner, {backgroundColor: 'rgba(239,68,68,0.12)', borderColor: '#ef4444'}]}>
+                    <Text style={{color: '#ef4444', fontSize: 12, fontWeight: '600'}}>{errorMessage}</Text>
+                </View>
+            ) : null}
+            {isGenerating || activeJobId ? (
+                <View style={[styles.jobBanner, {backgroundColor: `${colors.primary}14`, borderColor: colors.primary}]}>
+                    <ActivityIndicator size="small" color={colors.primary}/>
+                    <Text style={[styles.jobBannerText, {color: colors.text}]}>
+                        {jobStatusText || 'Génération Hermes en cours…'}
+                    </Text>
+                </View>
+            ) : null}
 
-                                {expanded && (
-                                    <View style={[styles.tableWrap, {borderTopColor: colors.border}]}>
-                                        {recipe.ingredients.map((ing, idx) => (
-                                            <View key={`${recipe.id}-${idx}`}
-                                                  style={[styles.tableRow, {borderBottomColor: colors.border}]}>
-                                                <Pressable style={styles.tdName}
-                                                           onPress={() => toggleIngredient(recipe.id, idx)}>
-                                                    <Ionicons
-                                                        name={ing.checked ? 'checkbox' : 'square-outline'}
-                                                        size={18}
-                                                        color={ing.checked ? colors.primary : colors.subtext}
-                                                    />
-                                                    <Text
-                                                        style={[styles.tdText, {color: ing.checked ? colors.subtext : colors.text}, ing.checked && styles.strike]}>
-                                                        {ing.name} {ing.qty ? `(${ing.qty} ${ing.unit})` : ''}
+            <ScrollView contentContainerStyle={styles.scrollContent}
+                        refreshControl={
+                            <RefreshControl
+                                refreshing={isRefreshing}
+                                onRefresh={() => void onPullRefresh()}
+                                tintColor={colors.primary}
+                            />
+                        }>
+                {activeTab === 'plan' ? (
+                    isLoading && !currentPlan ? (
+                        <ActivityIndicator size="large" color={colors.primary} style={{marginTop: 32}}/>
+                    ) : !recipes.length ? (
+                        <View style={[styles.sectionCard, {backgroundColor: colors.card, borderColor: colors.border}]}>
+                            <Text style={[styles.sectionTitle, {color: colors.text}]}>Aucun plan actif</Text>
+                            <Text style={[styles.noteText, {color: colors.subtext}]}>
+                                Configurez vos styles et ingrédients dans Préférences, puis générez le plan.
+                            </Text>
+                        </View>
+                    ) : (
+                        recipes.map((recipe, rIdx) => {
+                            const expanded = expandedId === recipe.id;
+                            const ingredients = recipe.ingredientsJson ?? [];
+                            return (
+                                <View key={recipe.id}
+                                      style={[styles.card, {backgroundColor: colors.card, borderColor: colors.border}]}>
+                                    <Pressable style={styles.cardHeader}
+                                               onPress={() => setExpandedId(expanded ? null : recipe.id)}>
+                                        <View style={{flex: 1}}>
+                                            <View style={styles.cardMetaRow}>
+                                                <Text
+                                                    style={[styles.dayBadge, {color: colors.primary}]}>Jour {rIdx + 1}</Text>
+                                                {(recipe as any).style ? (
+                                                    <Text style={[styles.stylePill, {
+                                                        backgroundColor: `${colors.primary}20`,
+                                                        color: colors.primary
+                                                    }]}>
+                                                        {(recipe as any).style}
+                                                    </Text>
+                                                ) : null}
+                                            </View>
+                                            <Text style={[styles.cardTitle, {color: colors.text}]}>{recipe.title}</Text>
+                                            <Text style={[styles.cardSub, {color: colors.subtext}]}>
+                                                {[
+                                                    recipe.calories != null ? `${recipe.calories} kcal` : null,
+                                                    recipe.proteinG != null ? `${recipe.proteinG}g prot.` : null,
+                                                    recipe.spiceLevel ? `épices: ${recipe.spiceLevel}` : null,
+                                                ].filter(Boolean).join(' · ')}
+                                            </Text>
+                                            {recipe.notes ? (
+                                                <Text style={[styles.noteText, {color: colors.subtext}]}>Note
+                                                    : {recipe.notes}</Text>
+                                            ) : null}
+                                        </View>
+                                        <View style={styles.cardActions}>
+                                            <Pressable onPress={() => void toggleLock(recipe)} style={styles.iconBtn}>
+                                                <Ionicons
+                                                    name={recipe.isLocked ? 'lock-closed' : 'lock-open-outline'}
+                                                    size={20}
+                                                    color={recipe.isLocked ? colors.primary : colors.subtext}
+                                                />
+                                            </Pressable>
+                                            <Pressable
+                                                onPress={() => {
+                                                    setSwapTarget(recipe);
+                                                    setSwapReason('too_similar');
+                                                    setSwapNote('');
+                                                }}
+                                                disabled={swappingRecipeId === recipe.id}
+                                                style={styles.iconBtn}
+                                            >
+                                                {swappingRecipeId === recipe.id ? (
+                                                    <ActivityIndicator size="small" color={colors.primary}/>
+                                                ) : (
+                                                    <Ionicons name="swap-horizontal" size={20} color={colors.text}/>
+                                                )}
+                                            </Pressable>
+                                            <Pressable onPress={() => openEditMetaModal(recipe)} style={styles.iconBtn}>
+                                                <Ionicons name="create-outline" size={20} color={colors.text}/>
+                                            </Pressable>
+                                        </View>
+                                    </Pressable>
+
+                                    {expanded && (
+                                        <View style={[styles.tableWrap, {borderTopColor: colors.border}]}>
+                                            {ingredients.map((ing, idx) => {
+                                                const key = ingKey(recipe.id, idx, ing.name);
+                                                const isChecked = !!checkedKeys[key] || pendingItemNames.has(ing.name.trim().toLowerCase());
+                                                return (
+                                                    <View key={key}
+                                                          style={[styles.tableRow, {borderBottomColor: colors.border}]}>
+                                                        <Pressable
+                                                            style={styles.tdName}
+                                                            onPress={() => setCheckedKeys((p) => ({
+                                                                ...p,
+                                                                [key]: !p[key]
+                                                            }))}
+                                                        >
+                                                            <Ionicons
+                                                                name={isChecked ? 'checkbox' : 'square-outline'}
+                                                                size={18}
+                                                                color={isChecked ? colors.primary : colors.subtext}
+                                                            />
+                                                            <Text
+                                                                style={[styles.tdText, {color: isChecked ? colors.subtext : colors.text}, isChecked && styles.strike]}>
+                                                                {ing.name} {[ing.qty, ing.unit].filter(Boolean).join(' ') ? `(${[ing.qty, ing.unit].filter(Boolean).join(' ')})` : ''}
+                                                            </Text>
+                                                        </Pressable>
+                                                        <Pressable
+                                                            onPress={() => {
+                                                                if (!listId || !groupId) return;
+                                                                void importIngredientsToList(listId, groupId, [ing]).then(() => loadItems(listId, groupId));
+                                                            }}
+                                                            style={styles.rowActionBtn}
+                                                        >
+                                                            <Ionicons name="add-circle-outline" size={18}
+                                                                      color={colors.primary}/>
+                                                        </Pressable>
+                                                    </View>
+                                                );
+                                            })}
+
+                                            <View style={styles.inlineInputRow}>
+                                                <TextInput
+                                                    style={[styles.input, {
+                                                        color: colors.text,
+                                                        borderColor: colors.border,
+                                                        backgroundColor: colors.inputBg ?? colors.background
+                                                    }]}
+                                                    placeholder="Ajouter ingrédient..."
+                                                    placeholderTextColor={colors.subtext}
+                                                    value={quickIngName}
+                                                    onChangeText={setQuickIngName}
+                                                />
+                                                <TextInput
+                                                    style={[styles.qtyInput, {
+                                                        color: colors.text,
+                                                        borderColor: colors.border,
+                                                        backgroundColor: colors.inputBg ?? colors.background
+                                                    }]}
+                                                    placeholder="Qté"
+                                                    placeholderTextColor={colors.subtext}
+                                                    value={quickIngQty}
+                                                    onChangeText={setQuickIngQty}
+                                                />
+                                                <Pressable
+                                                    onPress={() => setQuickIngStore((s) => (s === 'costco' ? 'grocery' : 'costco'))}
+                                                    style={[styles.storeToggleMini, {borderColor: colors.border}]}
+                                                >
+                                                    <Text style={{color: colors.text, fontSize: 11, fontWeight: '700'}}>
+                                                        {quickIngStore === 'costco' ? 'Costco' : 'Épic.'}
                                                     </Text>
                                                 </Pressable>
-                                                <Pressable
-                                                    onPress={() =>
-                                                        Alert.alert(
-                                                            'Ajout direct',
-                                                            `Ajouter "${ing.name}" (${ing.storeType}) à la liste ${listId || 'active'} ?`
-                                                        )
-                                                    }
-                                                    style={styles.rowActionBtn}
-                                                >
-                                                    <Ionicons name="add-circle-outline" size={18}
-                                                              color={colors.primary}/>
+                                                <Pressable style={[styles.addBtn, {backgroundColor: colors.primary}]}
+                                                           onPress={() => void addRecipeIngredient(recipe)}>
+                                                    <Ionicons name="add" size={20} color="#fff"/>
                                                 </Pressable>
                                             </View>
-                                        ))}
 
-                                        {/* Add missing/substitute ingredient to this recipe */}
-                                        <View style={styles.inlineInputRow}>
-                                            <TextInput
-                                                style={[styles.input, {
-                                                    color: colors.text,
-                                                    borderColor: colors.border,
-                                                    backgroundColor: colors.inputBg ?? colors.background
-                                                }]}
-                                                placeholder="Ajouter ingrédient..."
-                                                placeholderTextColor={colors.subtext}
-                                                value={quickIngName}
-                                                onChangeText={setQuickIngName}
-                                            />
-                                            <TextInput
-                                                style={[styles.qtyInput, {
-                                                    color: colors.text,
-                                                    borderColor: colors.border,
-                                                    backgroundColor: colors.inputBg ?? colors.background
-                                                }]}
-                                                placeholder="Qté"
-                                                placeholderTextColor={colors.subtext}
-                                                value={quickIngQty}
-                                                onChangeText={setQuickIngQty}
-                                            />
-                                            <Pressable
-                                                onPress={() => setQuickIngStore((s) => (s === 'costco' ? 'grocery' : 'costco'))}
-                                                style={[styles.storeToggleMini, {borderColor: colors.border}]}
-                                            >
-                                                <Text style={{color: colors.text, fontSize: 11, fontWeight: '700'}}>
-                                                    {quickIngStore === 'costco' ? 'Costco' : 'Épic.'}
-                                                </Text>
-                                            </Pressable>
-                                            <Pressable style={[styles.addBtn, {backgroundColor: colors.primary}]}
-                                                       onPress={() => addRecipeIngredient(recipe.id)}>
-                                                <Ionicons name="add" size={20} color="#fff"/>
-                                            </Pressable>
+                                            {recipe.sourceUrl ? (
+                                                <Pressable style={styles.sourceBtn}
+                                                           onPress={() => void Linking.openURL(recipe.sourceUrl!)}>
+                                                    <Ionicons name="open-outline" size={14} color={colors.primary}/>
+                                                    <Text style={{
+                                                        color: colors.primary,
+                                                        fontSize: 12,
+                                                        fontWeight: '600'
+                                                    }}>{recipe.sourceUrl}</Text>
+                                                </Pressable>
+                                            ) : null}
                                         </View>
-
-                                        {recipe.sourceUrl ? (
-                                            <Pressable style={styles.sourceBtn}
-                                                       onPress={() => void Linking.openURL(recipe.sourceUrl!)}>
-                                                <Ionicons name="open-outline" size={14} color={colors.primary}/>
-                                                <Text style={{color: colors.primary, fontSize: 12, fontWeight: '600'}}>
-                                                    {recipe.sourceUrl}
-                                                </Text>
-                                            </Pressable>
-                                        ) : null}
-                                    </View>
-                                )}
-                            </View>
-                        );
-                    })
+                                    )}
+                                </View>
+                            );
+                        })
+                    )
                 ) : (
                     <>
-                        {/* Styles + Add custom style */}
                         <View style={[styles.sectionCard, {backgroundColor: colors.card, borderColor: colors.border}]}>
                             <Text style={[styles.sectionTitle, {color: colors.text}]}>Styles de la semaine</Text>
-                            {stylesList.map((item) => (
-                                <View key={item.id} style={[styles.prefRow, {borderBottomColor: colors.border}]}>
-                                    <Text style={[styles.prefLabel, {color: colors.text}]}>{item.label}</Text>
+                            {allStyles.map((label) => (
+                                <View key={label} style={[styles.prefRow, {borderBottomColor: colors.border}]}>
+                                    <Text style={[styles.prefLabel, {color: colors.text}]}>{label}</Text>
                                     <Switch
-                                        value={item.enabled}
-                                        onValueChange={() =>
-                                            setStylesList((prev) => prev.map((s) => (s.id === item.id ? {
-                                                ...s,
-                                                enabled: !s.enabled
-                                            } : s)))
-                                        }
+                                        value={enabledStyles.includes(label)}
+                                        onValueChange={() => toggleStyle(label)}
                                         trackColor={{false: colors.border, true: colors.primary}}
                                     />
                                 </View>
@@ -485,7 +740,7 @@ export default function MealPlanScreen() {
                                         borderColor: colors.border,
                                         backgroundColor: colors.inputBg ?? colors.background
                                     }]}
-                                    placeholder="Ajouter un style (ex. Coréen, Ramen)..."
+                                    placeholder="Ajouter un style..."
                                     placeholderTextColor={colors.subtext}
                                     value={newStyleInput}
                                     onChangeText={setNewStyleInput}
@@ -498,7 +753,6 @@ export default function MealPlanScreen() {
                             </View>
                         </View>
 
-                        {/* Overflow-safe Pantry (already have) */}
                         <View style={[styles.sectionCard, {backgroundColor: colors.card, borderColor: colors.border}]}>
                             <View style={styles.rowBetween}>
                                 <Text style={[styles.sectionTitle, {color: colors.text}]}>Garde-manger
@@ -516,18 +770,15 @@ export default function MealPlanScreen() {
                                     borderColor: colors.border,
                                     backgroundColor: colors.inputBg ?? colors.background
                                 }]}
-                                placeholder="Filtrer le garde-manger..."
+                                placeholder="Filtrer..."
                                 placeholderTextColor={colors.subtext}
                                 value={pantryFilter}
                                 onChangeText={setPantryFilter}
                             />
                             <View style={styles.chipRow}>
                                 {filteredPantry.map((item) => (
-                                    <Pressable
-                                        key={item}
-                                        style={[styles.chip, {borderColor: colors.border}]}
-                                        onPress={() => setPantryList((prev) => prev.filter((x) => x !== item))}
-                                    >
+                                    <Pressable key={item} style={[styles.chip, {borderColor: colors.border}]}
+                                               onPress={() => setPantryList((p) => p.filter((x) => x !== item))}>
                                         <Text style={{color: colors.text, fontSize: 12}}>{item}</Text>
                                         <Ionicons name="close" size={13} color={colors.subtext}/>
                                     </Pressable>
@@ -544,7 +795,6 @@ export default function MealPlanScreen() {
                                     placeholderTextColor={colors.subtext}
                                     value={pantryInput}
                                     onChangeText={setPantryInput}
-                                    onSubmitEditing={() => addChip(pantryInput, setPantryList, setPantryInput)}
                                 />
                                 <Pressable style={[styles.addBtn, {backgroundColor: colors.primary}]}
                                            onPress={() => addChip(pantryInput, setPantryList, setPantryInput)}>
@@ -553,7 +803,6 @@ export default function MealPlanScreen() {
                             </View>
                         </View>
 
-                        {/* Must-use & Exclude */}
                         <View style={[styles.sectionCard, {backgroundColor: colors.card, borderColor: colors.border}]}>
                             <Text style={[styles.sectionTitle, {color: colors.text}]}>À utiliser cette semaine</Text>
                             <View style={styles.chipRow}>
@@ -613,10 +862,8 @@ export default function MealPlanScreen() {
                             </View>
                         </View>
 
-                        {/* Spice level (sister) & count */}
                         <View style={[styles.sectionCard, {backgroundColor: colors.card, borderColor: colors.border}]}>
-                            <Text style={[styles.sectionTitle, {color: colors.text}]}>Épices (référence sœur) &
-                                volume</Text>
+                            <Text style={[styles.sectionTitle, {color: colors.text}]}>Épices & volume</Text>
                             <View style={styles.segmentRow}>
                                 {SPICE_OPTIONS.map((opt) => {
                                     const active = spiceLevel === opt.value;
@@ -658,22 +905,40 @@ export default function MealPlanScreen() {
             </ScrollView>
 
             <View style={[styles.bottomBar, {backgroundColor: colors.card, borderTopColor: colors.border}]}>
-                <Pressable style={[styles.ctaBtn, {backgroundColor: colors.primary}]}
-                           onPress={() => setActiveTab(activeTab === 'plan' ? 'config' : 'plan')}>
-                    <Ionicons name={activeTab === 'plan' ? 'cart-outline' : 'sparkles-outline'} size={18} color="#fff"/>
-                    <Text style={styles.ctaText}>
-                        {activeTab === 'plan'
-                            ? `Importer ${missingCounts.total} manquants (${missingCounts.grocery} épicerie · ${missingCounts.costco} Costco)`
-                            : 'Appliquer les préférences (Maquette)'}
-                    </Text>
-                </Pressable>
+                {activeTab === 'plan' ? (
+                    <Pressable
+                        style={[styles.ctaBtn, {backgroundColor: colors.primary}, isImporting && styles.disabled]}
+                        disabled={isImporting || !counts.total}
+                        onPress={() => void handleImportMissing()}
+                    >
+                        <Ionicons name="cart-outline" size={18} color="#fff"/>
+                        <Text style={styles.ctaText}>
+                            {isImporting
+                                ? 'Importation...'
+                                : `Importer ${counts.total} manquants (${counts.grocery} épicerie · ${counts.costco} Costco)`}
+                        </Text>
+                    </Pressable>
+                ) : (
+                    <Pressable
+                        style={[styles.ctaBtn, {backgroundColor: colors.primary}, (isSavingPrefs || isGenerating || !!activeJobId) && styles.disabled]}
+                        disabled={isSavingPrefs || isGenerating || !!activeJobId}
+                        onPress={() => void handleSaveAndGenerate()}
+                    >
+                        <Ionicons name="sparkles-outline" size={18} color="#fff"/>
+                        <Text style={styles.ctaText}>
+                            {isSavingPrefs || isGenerating || activeJobId
+                                ? (jobStatusText || 'Génération Hermes...')
+                                : 'Sauvegarder & Générer'}
+                        </Text>
+                    </Pressable>
+                )}
             </View>
 
-            {/* Guided Swap / Override Modal */}
+            {/* Guided Swap Modal */}
             <Modal visible={!!swapTarget} transparent animationType="fade" onRequestClose={() => setSwapTarget(null)}>
                 <View style={styles.modalOverlay}>
                     <View style={[styles.modalCard, {backgroundColor: colors.card, borderColor: colors.border}]}>
-                        <Text style={[styles.sectionTitle, {color: colors.text}]}>Ajuster : {swapTarget?.title}</Text>
+                        <Text style={[styles.sectionTitle, {color: colors.text}]}>Swap : {swapTarget?.title}</Text>
                         <View style={styles.chipRow}>
                             {SWAP_REASONS.map((r) => (
                                 <Pressable
@@ -691,20 +956,6 @@ export default function MealPlanScreen() {
                                 </Pressable>
                             ))}
                         </View>
-                        {swapReason === 'custom_url' && (
-                            <TextInput
-                                style={[styles.input, {
-                                    marginBottom: 8,
-                                    color: colors.text,
-                                    borderColor: colors.border,
-                                    backgroundColor: colors.inputBg ?? colors.background
-                                }]}
-                                placeholder="URL de la meilleure recette trouvée..."
-                                placeholderTextColor={colors.subtext}
-                                value={overrideUrl}
-                                onChangeText={setOverrideUrl}
-                            />
-                        )}
                         <TextInput
                             style={[styles.input, {
                                 marginBottom: 12,
@@ -712,119 +963,90 @@ export default function MealPlanScreen() {
                                 borderColor: colors.border,
                                 backgroundColor: colors.inputBg ?? colors.background
                             }]}
-                            placeholder="Note courte (ex. remplacer par sushi maison)..."
+                            placeholder="Précision courte (optionnel)..."
                             placeholderTextColor={colors.subtext}
-                            value={overrideNote}
-                            onChangeText={setOverrideNote}
+                            value={swapNote}
+                            onChangeText={setSwapNote}
                         />
                         <View style={styles.modalActions}>
-                            <Pressable onPress={() => setSwapTarget(null)} style={styles.iconBtn}>
-                                <Text style={{color: colors.subtext}}>Annuler</Text>
+                            <Pressable onPress={() => setSwapTarget(null)}
+                                       style={[styles.cancelBtn, {borderColor: colors.border}]}>
+                                <Text style={{color: colors.text, fontWeight: '600'}}>Annuler</Text>
                             </Pressable>
-                            <Pressable onPress={applySwapOrOverride}
+                            <Pressable onPress={() => void handleSwapConfirm()}
                                        style={[styles.applyBtn, {backgroundColor: colors.primary}]}>
-                                <Text style={{color: '#fff', fontWeight: '700'}}>Appliquer</Text>
+                                <Text style={{color: '#fff', fontWeight: '700'}}>Remplacer</Text>
                             </Pressable>
                         </View>
                     </View>
                 </View>
             </Modal>
-            <Modal
-                visible={!!editTarget}
-                transparent
-                animationType="fade"
-                onRequestClose={() => setEditTarget(null)}
-            >
+
+            {/* Edit Recipe Metadata Modal */}
+            <Modal visible={!!editTarget} transparent animationType="fade" onRequestClose={() => setEditTarget(null)}>
                 <View style={styles.modalOverlay}>
-                    <View
-                        style={[
-                            styles.modalCard,
-                            {backgroundColor: colors.card, borderColor: colors.border},
-                        ]}
-                    >
-                        {/* Header */}
+                    <View style={[styles.modalCard, {backgroundColor: colors.card, borderColor: colors.border}]}>
                         <View style={styles.editModalHeader}>
                             <View>
-                                <Text style={[styles.sectionTitle, {color: colors.text}]}>
-                                    Modifier la recette
-                                </Text>
-                                {editTarget?.day ? (
-                                    <Text style={[styles.editModalSub, {color: colors.subtext}]}>
-                                        {editTarget.day} · Ajustement manuel (sans appel Hermes)
-                                    </Text>
-                                ) : null}
+                                <Text style={[styles.sectionTitle, {color: colors.text}]}>Modifier la recette</Text>
+                                <Text style={[styles.editModalSub, {color: colors.subtext}]}>Ajustement manuel (sans
+                                    appel Hermes)</Text>
                             </View>
                             <Pressable onPress={() => setEditTarget(null)} hitSlop={8}>
                                 <Ionicons name="close" size={22} color={colors.subtext}/>
                             </Pressable>
                         </View>
 
-                        {/* Title */}
                         <View style={styles.fieldGroup}>
                             <Text style={[styles.fieldLabel, {color: colors.text}]}>Titre</Text>
                             <TextInput
-                                style={[
-                                    styles.input,
-                                    {
-                                        color: colors.text,
-                                        borderColor: colors.border,
-                                        backgroundColor: colors.inputBg ?? colors.background,
-                                    },
-                                ]}
-                                placeholder="Ex. Bol poulet teriyaki & riz jasmin"
-                                placeholderTextColor={colors.subtext}
+                                style={[styles.input, {
+                                    color: colors.text,
+                                    borderColor: colors.border,
+                                    backgroundColor: colors.inputBg ?? colors.background
+                                }]}
                                 value={editTitle}
                                 onChangeText={setEditTitle}
                             />
                         </View>
 
-                        {/* Source URL */}
                         <View style={styles.fieldGroup}>
                             <View style={styles.labelRow}>
-                                <Text style={[styles.fieldLabel, {color: colors.text}]}>
-                                    Lien de la recette
-                                </Text>
+                                <Text style={[styles.fieldLabel, {color: colors.text}]}>Lien de la recette</Text>
                                 {editUrl.trim().length > 0 && (
                                     <Pressable onPress={() => setEditUrl('')} hitSlop={6}>
-                                        <Text style={{color: colors.primary, fontSize: 12, fontWeight: '600'}}>
-                                            Effacer
-                                        </Text>
+                                        <Text style={{
+                                            color: colors.primary,
+                                            fontSize: 12,
+                                            fontWeight: '600'
+                                        }}>Effacer</Text>
                                     </Pressable>
                                 )}
                             </View>
                             <TextInput
-                                style={[
-                                    styles.input,
-                                    {
-                                        color: colors.text,
-                                        borderColor: colors.border,
-                                        backgroundColor: colors.inputBg ?? colors.background,
-                                    },
-                                ]}
+                                style={[styles.input, {
+                                    color: colors.text,
+                                    borderColor: colors.border,
+                                    backgroundColor: colors.inputBg ?? colors.background
+                                }]}
                                 placeholder="https://recipes.gaby15103.org/..."
                                 placeholderTextColor={colors.subtext}
                                 autoCapitalize="none"
-                                autoCorrect={false}
                                 keyboardType="url"
                                 value={editUrl}
                                 onChangeText={setEditUrl}
                             />
                         </View>
 
-                        {/* Notes */}
                         <View style={styles.fieldGroup}>
                             <Text style={[styles.fieldLabel, {color: colors.text}]}>Notes</Text>
                             <TextInput
-                                style={[
-                                    styles.input,
-                                    styles.noteInput,
-                                    {
-                                        color: colors.text,
-                                        borderColor: colors.border,
-                                        backgroundColor: colors.inputBg ?? colors.background,
-                                    },
-                                ]}
-                                placeholder="Substitutions, niveau d'épices, cuisson, remarques..."
+                                style={[styles.input, styles.noteInput, {
+                                    color: colors.text,
+                                    borderColor: colors.border,
+                                    backgroundColor: colors.inputBg ?? colors.background
+                                }]}
+                                placeholder="Substitutions, cuisson, remarques..."
                                 placeholderTextColor={colors.subtext}
                                 multiline
                                 numberOfLines={4}
@@ -834,21 +1056,162 @@ export default function MealPlanScreen() {
                             />
                         </View>
 
-                        {/* Actions */}
                         <View style={styles.modalActions}>
-                            <Pressable
-                                onPress={() => setEditTarget(null)}
-                                style={[styles.cancelBtn, {borderColor: colors.border}]}
-                            >
+                            <Pressable onPress={() => setEditTarget(null)}
+                                       style={[styles.cancelBtn, {borderColor: colors.border}]}>
                                 <Text style={{color: colors.text, fontWeight: '600'}}>Annuler</Text>
                             </Pressable>
-                            <Pressable
-                                onPress={saveRecipeMeta}
-                                style={[styles.applyBtn, {backgroundColor: colors.primary}]}
-                            >
+                            <Pressable onPress={() => void saveRecipeMeta()}
+                                       style={[styles.applyBtn, {backgroundColor: colors.primary}]}>
                                 <Text style={{color: '#fff', fontWeight: '700'}}>Enregistrer</Text>
                             </Pressable>
                         </View>
+                    </View>
+                </View>
+            </Modal>
+            {/* History Modal */}
+            <Modal
+                visible={historyModalOpen}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setHistoryModalOpen(false)}
+            >
+                <View style={styles.modalOverlay}>
+                    <View style={[styles.modalCard, {backgroundColor: colors.card, borderColor: colors.border, maxHeight: '82%'}]}>
+                        <View style={styles.editModalHeader}>
+                            <View>
+                                <Text style={[styles.sectionTitle, {color: colors.text}]}>Historique des plans</Text>
+                                <Text style={[styles.editModalSub, {color: colors.subtext}]}>
+                                    Par semaine et heure · aperçu compact des recettes
+                                </Text>
+                            </View>
+                            <Pressable onPress={() => setHistoryModalOpen(false)} hitSlop={8}>
+                                <Ionicons name="close" size={22} color={colors.subtext}/>
+                            </Pressable>
+                        </View>
+
+                        {isLoadingHistory ? (
+                            <ActivityIndicator size="small" color={colors.primary} style={{marginVertical: 24}}/>
+                        ) : !history.length ? (
+                            <Text style={[styles.noteText, {color: colors.subtext, marginVertical: 12}]}>
+                                Aucun historique disponible.
+                            </Text>
+                        ) : (
+                            <ScrollView style={{flexGrow: 0}}>
+                                {history.map((week) => {
+                                    const activeWeek = selectedHistoryWeek ?? history[0]?.weekStart;
+                                    const isWeekOpen = activeWeek === week.weekStart;
+                                    return (
+                                        <View key={week.weekStart} style={{marginBottom: 10}}>
+                                            <Pressable
+                                                onPress={() => setSelectedHistoryWeek(isWeekOpen ? null : week.weekStart)}
+                                                style={[styles.prefRow, {borderBottomColor: colors.border, paddingVertical: 10}]}
+                                            >
+                                                <Text style={[styles.cardTitle, {color: colors.text}]}>
+                                                    Semaine du {week.weekStart} ({week.versions.length})
+                                                </Text>
+                                                <Ionicons
+                                                    name={isWeekOpen ? 'chevron-up' : 'chevron-down'}
+                                                    size={18}
+                                                    color={colors.subtext}
+                                                />
+                                            </Pressable>
+
+                                            {isWeekOpen && week.versions.map((ver) => {
+                                                const isExpandedPlan = expandedHistoryPlanId === ver.id;
+                                                const timeStr = new Date(ver.createdAt).toLocaleTimeString('fr-CA', {
+                                                    hour: '2-digit',
+                                                    minute: '2-digit',
+                                                });
+                                                const isActive = ver.status === 'active';
+
+                                                return (
+                                                    <View
+                                                        key={ver.id}
+                                                        style={{
+                                                            borderBottomWidth: StyleSheet.hairlineWidth,
+                                                            borderBottomColor: colors.border,
+                                                            paddingVertical: 8,
+                                                            gap: 6,
+                                                        }}
+                                                    >
+                                                        <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8}}>
+                                                            <Pressable
+                                                                style={{flex: 1}}
+                                                                onPress={() => setExpandedHistoryPlanId(isExpandedPlan ? null : ver.id)}
+                                                            >
+                                                                <Text style={{color: colors.text, fontSize: 13, fontWeight: '600'}}>
+                                                                    {timeStr} · {ver.recipesCount} recette(s)
+                                                                </Text>
+                                                                <Text style={{color: isActive ? colors.primary : colors.subtext, fontSize: 11, fontWeight: '600'}}>
+                                                                    {isActive ? 'Plan actif' : 'Archivé'} · {isExpandedPlan ? 'Masquer' : 'Voir recettes'}
+                                                                </Text>
+                                                            </Pressable>
+
+                                                            {!isActive && (
+                                                                <Pressable
+                                                                    disabled={restoringPlanId === ver.id}
+                                                                    onPress={() => void handleRestoreVersion(ver.id)}
+                                                                    style={[styles.cancelBtn, {borderColor: colors.primary, paddingVertical: 6, paddingHorizontal: 12}]}
+                                                                >
+                                                                    {restoringPlanId === ver.id ? (
+                                                                        <ActivityIndicator size="small" color={colors.primary}/>
+                                                                    ) : (
+                                                                        <Text style={{color: colors.primary, fontSize: 12, fontWeight: '700'}}>
+                                                                            Restaurer
+                                                                        </Text>
+                                                                    )}
+                                                                </Pressable>
+                                                            )}
+                                                        </View>
+
+                                                        {isExpandedPlan && (ver.recipes ?? []).map((rec) => (
+                                                            <View
+                                                                key={rec.id}
+                                                                style={{
+                                                                    paddingVertical: 8,
+                                                                    paddingLeft: 12,
+                                                                    borderLeftWidth: 2,
+                                                                    borderLeftColor: colors.border,
+                                                                    gap: 4,
+                                                                }}
+                                                            >
+                                                                <View style={{flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8}}>
+                                                                    <Text style={{color: colors.text, fontSize: 12, fontWeight: '700', flex: 1}}>
+                                                                        {rec.title}
+                                                                    </Text>
+                                                                    <Pressable
+                                                                        disabled={exportingRecipeId === rec.id}
+                                                                        onPress={() => void handleExportToRecipeApp(rec)}
+                                                                        style={[styles.cancelBtn, {borderColor: colors.primary, paddingVertical: 4, paddingHorizontal: 8}]}
+                                                                    >
+                                                                        {exportingRecipeId === rec.id ? (
+                                                                            <ActivityIndicator size="small" color={colors.primary}/>
+                                                                        ) : (
+                                                                            <Text style={{color: colors.primary, fontSize: 11, fontWeight: '700'}}>
+                                                                                + Recettes
+                                                                            </Text>
+                                                                        )}
+                                                                    </Pressable>
+                                                                </View>
+
+                                                                <Text style={{color: colors.subtext, fontSize: 11}}>
+                                                                    {(rec.ingredientsJson ?? [])
+                                                                        .map((ing) => [ing.name, [ing.qty, ing.unit].filter(Boolean).join(' ')].filter(Boolean).join(' '))
+                                                                        .join(' · ') || 'Aucun ingrédient'}
+                                                                </Text>
+
+                                                                {rec.sourceUrl ? <RecipeLinkPreview url={rec.sourceUrl} colors={colors}/> : null}
+                                                            </View>
+                                                        ))}
+                                                    </View>
+                                                );
+                                            })}
+                                        </View>
+                                    );
+                                })}
+                            </ScrollView>
+                        )}
                     </View>
                 </View>
             </Modal>
@@ -857,40 +1220,18 @@ export default function MealPlanScreen() {
 }
 
 const styles = StyleSheet.create({
-    editModalHeader: {
+    jobBanner: {
         flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'flex-start',
-        marginBottom: 16,
-    },
-    editModalSub: {
-        fontSize: 12,
-        marginTop: 2,
-    },
-    fieldGroup: {
-        marginBottom: 14,
-    },
-    labelRow: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
         alignItems: 'center',
-        marginBottom: 6,
-    },
-    fieldLabel: {
-        fontSize: 13,
-        fontWeight: '600',
-        marginBottom: 6,
-    },
-    noteInput: {
-        minHeight: 104,
-        paddingTop: 10,
-    },
-    cancelBtn: {
-        paddingHorizontal: 16,
+        gap: 10,
+        marginHorizontal: 14,
+        marginTop: 10,
+        paddingHorizontal: 12,
         paddingVertical: 10,
-        borderRadius: 8,
+        borderRadius: 10,
         borderWidth: 1,
     },
+    jobBannerText: {flex: 1, fontSize: 13, fontWeight: '600'},
     container: {flex: 1},
     headerBtn: {marginLeft: 16, marginRight: 8},
     tabBar: {flexDirection: 'row', borderBottomWidth: 1},
@@ -903,6 +1244,7 @@ const styles = StyleSheet.create({
         paddingVertical: 12
     },
     tabText: {fontSize: 13, fontWeight: '600'},
+    errorBanner: {marginHorizontal: 14, marginTop: 10, padding: 10, borderRadius: 8, borderWidth: 1},
     scrollContent: {padding: 14, paddingBottom: 96, gap: 12},
     card: {borderRadius: 12, borderWidth: 1, overflow: 'hidden'},
     cardHeader: {flexDirection: 'row', alignItems: 'center', padding: 12, gap: 8},
@@ -973,8 +1315,21 @@ const styles = StyleSheet.create({
         borderRadius: 10
     },
     ctaText: {color: '#fff', fontSize: 14, fontWeight: '700'},
+    disabled: {opacity: 0.6},
     modalOverlay: {flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'center', padding: 18},
     modalCard: {borderRadius: 14, borderWidth: 1, padding: 16},
+    editModalHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'flex-start',
+        marginBottom: 16
+    },
+    editModalSub: {fontSize: 12, marginTop: 2},
+    fieldGroup: {marginBottom: 14},
+    labelRow: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6},
+    fieldLabel: {fontSize: 13, fontWeight: '600', marginBottom: 6},
+    noteInput: {minHeight: 104, paddingTop: 10},
     modalActions: {flexDirection: 'row', justifyContent: 'flex-end', gap: 10},
-    applyBtn: {paddingHorizontal: 16, paddingVertical: 9, borderRadius: 8},
+    cancelBtn: {paddingHorizontal: 16, paddingVertical: 10, borderRadius: 8, borderWidth: 1},
+    applyBtn: {paddingHorizontal: 16, paddingVertical: 10, borderRadius: 8},
 });

@@ -1,11 +1,14 @@
 import { BaseApi } from './baseApi';
 import {
+    GenerateMealPlanRequest,
     GroupMealPreferences,
-    MealPlan,
+    MealPlan, MealPlanHistoryWeek, MealPlanJobResponse,
     MealPlanRecipe,
     RecipeIngredient,
-    UpdatePreferencesPayload,
+    UpdatePreferencesPayload, UpdateRecipeMetaPayload,
 } from '@/types/models';
+
+export type MealPlanJobStatus = 'queued' | 'running' | 'completed' | 'failed';
 
 class MealPlanApiClient extends BaseApi {
     async getPreferences(groupId: string): Promise<GroupMealPreferences> {
@@ -47,15 +50,49 @@ class MealPlanApiClient extends BaseApi {
         });
     }
 
+    async generateMealPlanJob(
+        groupId: string,
+        body: GenerateMealPlanRequest = {}
+    ): Promise<{ jobId: string; status: MealPlanJobStatus }> {
+        return this.request<{ jobId: string; status: MealPlanJobStatus }>({
+            method: 'POST',
+            path: `/groups/${groupId}/meal-plans/generate`,
+            body: {
+                count: body.count ?? 5,
+                includedIngredients: body.includedIngredients ?? [],
+            },
+        });
+    }
+
+    async getMealPlanJob(groupId: string, jobId: string): Promise<MealPlanJobResponse> {
+        return this.request<MealPlanJobResponse>({
+            method: 'GET',
+            path: `/groups/${groupId}/meal-plans/jobs/${jobId}`,
+        });
+    }
+
+    async updateRecipeMeta(
+        groupId: string,
+        recipeId: string,
+        payload: UpdateRecipeMetaPayload
+    ): Promise<MealPlanRecipe> {
+        return this.request<MealPlanRecipe>({
+            method: 'PATCH',
+            path: `/groups/${groupId}/meal-plans/recipes/${recipeId}`,
+            body: payload,
+        });
+    }
+
     async swapRecipe(
         groupId: string,
         recipeId: string,
-        reason?: string
+        reason?: string,
+        reasonCode?: 'too_similar' | 'too_spicy' | 'too_long'
     ): Promise<MealPlanRecipe> {
         return this.request<MealPlanRecipe>({
             method: 'POST',
             path: `/groups/${groupId}/meal-plans/recipes/${recipeId}/swap`,
-            body: { reason: reason ?? '' },
+            body: { reason: reason ?? '', reasonCode: reasonCode ?? 'too_similar' },
         });
     }
 
@@ -68,6 +105,20 @@ class MealPlanApiClient extends BaseApi {
             method: 'POST',
             path: `/lists/${listId}/items/bulk`,
             body: { groupId, items },
+        });
+    }
+
+    async getHistory(groupId: string): Promise<MealPlanHistoryWeek[]> {
+        return this.request<MealPlanHistoryWeek[]>({
+            method: 'GET',
+            path: `/groups/${groupId}/meal-plans/history`,
+        });
+    }
+
+    async restoreVersion(groupId: string, planId: string): Promise<MealPlan> {
+        return this.request<MealPlan>({
+            method: 'POST',
+            path: `/groups/${groupId}/meal-plans/${planId}/restore`,
         });
     }
 }

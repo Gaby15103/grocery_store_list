@@ -2,6 +2,8 @@
 // 1. User Models
 // ==========================================================================
 
+import {MealPlanJobStatus} from "@/services/api/mealPlanApiClient";
+
 export interface User {
     email: string;
     firstName: string;
@@ -165,6 +167,8 @@ export interface GroupMealPreferences {
     mealPlanEnabled: boolean;
     dislikes: string[];
     preferredStyles: string[];
+    pantryItems?: string[];
+    mustUseIngredients?: string[];
     spiceLevel: SpiceLevel;
     minProtein: number | null;
     maxCalories: number | null;
@@ -183,7 +187,10 @@ export interface MealPlanRecipe {
     id: string;
     MealPlanId: string;
     title: string;
+    style?: string | null;
+    prepMin?: number | null;
     sourceUrl: string | null;
+    notes?: string | null;
     calories: number | null;
     proteinG: number | null;
     spiceLevel: SpiceLevel | null;
@@ -202,7 +209,72 @@ export interface MealPlan {
 export interface UpdatePreferencesPayload {
     dislikes?: string[];
     preferredStyles?: string[];
+    pantryItems?: string[];
+    mustUseIngredients?: string[];
     spiceLevel?: SpiceLevel;
     minProtein?: number | null;
     maxCalories?: number | null;
 }
+
+export interface UpdateRecipeMetaPayload {
+    title?: string;
+    sourceUrl?: string | null;
+    notes?: string | null;
+    isLocked?: boolean;
+    ingredientsJson?: RecipeIngredient[];
+}
+
+export interface MealPlanJobResponse {
+    jobId: string;
+    status: MealPlanJobStatus;
+    stage?: string;
+    elapsedMs?: number;
+    error?: string | null;
+    plan?: unknown;
+}
+
+export interface GenerateMealPlanRequest {
+    count?: number;
+    includedIngredients?: string[];
+}
+
+export interface MealPlanHistoryVersion {
+    id: string;
+    weekStart: string;
+    status: 'active' | 'archived';
+    createdAt: string;
+    recipesCount: number;
+    recipes: MealPlanRecipe[];
+}
+
+export interface MealPlanHistoryWeek {
+    weekStart: string;
+    versions: MealPlanHistoryVersion[];
+}
+
+export const MealPlanModel = {
+    fromJson(json: any): MealPlan {
+        return {
+            id: json?.id?.toString() ?? '',
+            GroupId: (json?.GroupId ?? json?.groupId ?? '').toString(),
+            weekStart: json?.weekStart ?? '',
+            status: json?.status === 'archived' ? 'archived' : 'active',
+            recipes: Array.isArray(json?.recipes)
+                ? json.recipes.map((r: any): MealPlanRecipe => ({
+                    id: r?.id?.toString() ?? '',
+                    MealPlanId: (r?.MealPlanId ?? r?.mealPlanId ?? json?.id ?? '').toString(),
+                    title: r?.title ?? 'Recette',
+                    style: r?.style ?? null,
+                    prepMin: r?.prepMin ?? null,
+                    sourceUrl: r?.sourceUrl ?? null,
+                    notes: r?.notes ?? null,
+                    calories: r?.calories ?? null,
+                    proteinG: r?.proteinG ?? null,
+                    spiceLevel: r?.spiceLevel ?? null,
+                    isLocked: Boolean(r?.isLocked),
+                    ingredientsJson: Array.isArray(r?.ingredientsJson) ? r.ingredientsJson : [],
+                }))
+                : [],
+        };
+    },
+};
