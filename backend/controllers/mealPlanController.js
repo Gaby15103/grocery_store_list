@@ -1,4 +1,5 @@
 const hermesMealPlanService = require('../services/hermesMealPlanService');
+const { startMealPlanJob, getMealPlanJob } = require('../services/mealPlanJobService');
 
 const {
     Group,
@@ -129,15 +130,15 @@ exports.getCurrentMealPlan = async (req, res) => {
  * Creates a new active weekly meal plan using the isolated Hermes profile.
  */
 exports.generateMealPlan = async (req, res) => {
-    const {groupId} = req.params;
+    const { groupId } = req.params;
     const email = req.headers['x-user-email'];
-    const {includedIngredients = [], count = 5} = req.body;
+    const { includedIngredients = [], count = 5 } = req.body;
 
     try {
         const access = await verifyMealPlanAccess(groupId, email);
-        if (access.error) return res.status(access.status).json({error: access.error});
+        if (access.error) return res.status(access.status).json({ error: access.error });
 
-        const types = await Type.findAll({attributes: ['id', 'name'], raw: true});
+        const types = await Type.findAll({ attributes: ['id', 'name'], raw: true });
         const prefsPayload = {
             dislikes: access.prefs.dislikes ?? [],
             preferredStyles: access.prefs.preferredStyles ?? [],
@@ -146,54 +147,91 @@ exports.generateMealPlan = async (req, res) => {
             maxCalories: access.prefs.maxCalories ?? null,
         };
 
-        const hermesRecipes = await hermesMealPlanService.generateWeeklyRecipes({
-            count,
-            prefs: prefsPayload,
-            includedIngredients,
-            types,
+        const io = req.app.get('io') || req.io;
+
+        const job = startMealPlanJob({
+            io,
+            groupId,
+            payload: {
+                count,
+                prefs: prefsPayload,
+                includedIngredients,
+                types,
+            },
+            onComplete: async (hermesRecipes) => {
+                const t = await sequelize.transaction();
+                try {
+                    await MealPlan.update(
+                        { status: 'archived' },
+                        { where: { GroupId: groupId, status: 'active' }, transaction: t }
+                    );
+
+                    const weekStart = new Date().toISOString().slice(0, 10);
+                    const newPlan = await MealPlan.create(
+                        { GroupId: groupId, weekStart, status: 'active' },
+                        { transaction: t }
+                    );
+
+                    if (hermesRecipes.length > 0) {
+                        await MealPlanRecipe.bulkCreate(
+                            hermesRecipes.map((r) => ({
+                                MealPlanId: newPlan.id,
+                                title: r.title,
+                                sourceUrl: r.sourceUrl ?? null,
+                                calories: r.calories ?? null,
+                                proteinG: r.proteinG ?? null,
+                                spiceLevel: r.spiceLevel ?? null,
+                                isLocked: false,
+                                ingredientsJson: r.ingredients ?? [],
+                            })),
+                            { transaction: t }
+                        );
+                    }
+
+                    await t.commit();
+
+                    return MealPlan.findByPk(newPlan.id, {
+                        include: [{ model: MealPlanRecipe, as: 'recipes' }],
+                    });
+                } catch (err) {
+                    await t.rollback();
+                    throw err;
+                }
+            },
         });
 
-        const t = await sequelize.transaction();
-        try {
-            await MealPlan.update(
-                {status: 'archived'},
-                {where: {GroupId: groupId, status: 'active'}, transaction: t}
-            );
-
-            const weekStart = new Date().toISOString().slice(0, 10);
-            const newPlan = await MealPlan.create(
-                {GroupId: groupId, weekStart, status: 'active'},
-                {transaction: t}
-            );
-
-            if (hermesRecipes.length > 0) {
-                await MealPlanRecipe.bulkCreate(
-                    hermesRecipes.map((r) => ({
-                        MealPlanId: newPlan.id,
-                        title: r.title,
-                        sourceUrl: r.sourceUrl ?? null,
-                        calories: r.calories ?? null,
-                        proteinG: r.proteinG ?? null,
-                        spiceLevel: r.spiceLevel ?? null,
-                        isLocked: false,
-                        ingredientsJson: r.ingredients ?? []
-                    })),
-                    {transaction: t}
-                );
-            }
-
-            await t.commit();
-
-            const created = await MealPlan.findByPk(newPlan.id, {
-                include: [{model: MealPlanRecipe, as: 'recipes'}]
-            });
-            res.status(201).json(created);
-        } catch (err) {
-            await t.rollback();
-            throw err;
-        }
+        return res.status(202).json({
+            jobId: job.jobId,
+            status: job.status,
+        });
     } catch (e) {
-        res.status(500).json({error: e.message});
+        return res.status(500).json({ error: e.message });
+    }
+};
+
+exports.getMealPlanJobStatus = async (req, res) => {
+    const { groupId, jobId } = req.params;
+    const email = req.headers['x-user-email'];
+
+    try {
+        const access = await verifyMealPlanAccess(groupId, email, { requireEnabled: false });
+        if (access.error) return res.status(access.status).json({ error: access.error });
+
+        const job = getMealPlanJob(jobId);
+        if (!job || String(job.groupId) !== String(groupId)) {
+            return res.status(404).json({ error: 'Job not found' });
+        }
+
+        return res.status(200).json({
+            jobId: job.jobId,
+            status: job.status,
+            stage: job.stage,
+            elapsedMs: Date.now() - job.startedAt,
+            error: job.error,
+            plan: job.status === 'completed' ? job.result : undefined,
+        });
+    } catch (e) {
+        return res.status(500).json({ error: e.message });
     }
 };
 
@@ -263,18 +301,22 @@ exports.swapRecipe = async (req, res) => {
 };
 exports.updateRecipeMeta = async (req, res) => {
     try {
-        const {groupId, recipeId} = req.params;
-        const {title, sourceUrl, notes, isLocked} = req.body ?? {};
+        const { groupId, recipeId } = req.params;
+        const email = req.headers['x-user-email'];
+        const { title, sourceUrl, notes, isLocked } = req.body ?? {};
 
-        await verifyMealPlanAccess(req.user, groupId, {requireEnabled: false});
+        const access = await verifyMealPlanAccess(groupId, email, { requireEnabled: false });
+        if (access.error) {
+            return res.status(access.status).json({ error: access.error });
+        }
 
         const recipe = await MealPlanRecipe.findOne({
-            where: {id: recipeId},
-            include: [{model: MealPlan, where: {GroupId: groupId}, required: true}],
+            where: { id: recipeId },
+            include: [{ model: MealPlan, where: { GroupId: groupId }, required: true }],
         });
 
         if (!recipe) {
-            return res.status(404).json({error: 'Recipe not found in this group meal plan.'});
+            return res.status(404).json({ error: 'Recipe not found in this group meal plan.' });
         }
 
         if (typeof title === 'string' && title.trim()) recipe.title = title.trim();
@@ -284,11 +326,12 @@ exports.updateRecipeMeta = async (req, res) => {
 
         await recipe.save();
 
-        io.to(String(groupId)).emit('meal_plan_updated', {groupId, recipeId: recipe.id});
+        const io = req.app.get('io') || req.io;
+        io?.to(String(groupId)).emit('meal_plan_updated', { groupId, recipeId: recipe.id });
         return res.json(recipe);
     } catch (err) {
         const status = err.status || 500;
-        return res.status(status).json({error: err.message || 'Failed to update recipe.'});
+        return res.status(status).json({ error: err.message || 'Failed to update recipe.' });
     }
 }
 
