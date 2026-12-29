@@ -78,18 +78,38 @@ exports.getPreferences = async (req, res) => {
 exports.updatePreferences = async (req, res) => {
     const {groupId} = req.params;
     const email = req.headers['x-user-email'];
-    const {dislikes, preferredStyles, spiceLevel, minProtein, maxCalories} = req.body;
+    const {
+        dislikes,
+        preferredStyles,
+        spiceLevel,
+        minProtein,
+        maxCalories,
+        pantryItems,
+        mustUseIngredients,
+    } = req.body;
 
     try {
         const access = await verifyMealPlanAccess(groupId, email);
         if (access.error) return res.status(access.status).json({error: access.error});
+
+        const normalizedPantry = Array.isArray(pantryItems)
+            ? Array.from(
+                new Map(
+                    pantryItems
+                        .filter((x) => typeof x === 'string' && x.trim().length > 0)
+                        .map((x) => [x.trim().toLowerCase(), x.trim()])
+                ).values()
+            )
+            : undefined;
 
         await access.prefs.update({
             ...(dislikes !== undefined && {dislikes}),
             ...(preferredStyles !== undefined && {preferredStyles}),
             ...(spiceLevel !== undefined && {spiceLevel}),
             ...(minProtein !== undefined && {minProtein}),
-            ...(maxCalories !== undefined && {maxCalories})
+            ...(maxCalories !== undefined && {maxCalories}),
+            ...(normalizedPantry !== undefined && {pantryItems: normalizedPantry}),
+            ...(mustUseIngredients !== undefined && {mustUseIngredients}),
         });
 
         res.status(200).json(access.prefs);
