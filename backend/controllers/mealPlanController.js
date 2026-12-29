@@ -249,6 +249,37 @@ exports.swapRecipe = async (req, res) => {
         res.status(500).json({error: e.message});
     }
 };
+exports.updateRecipeMeta = async  (req, res) => {
+    try {
+        const { groupId, recipeId } = req.params;
+        const { title, sourceUrl, notes, isLocked } = req.body ?? {};
+
+        await verifyMealPlanAccess(req.user, groupId, { requireEnabled: false });
+
+        const recipe = await MealPlanRecipe.findOne({
+            where: { id: recipeId },
+            include: [{ model: MealPlan, where: { GroupId: groupId }, required: true }],
+        });
+
+        if (!recipe) {
+            return res.status(404).json({ error: 'Recipe not found in this group meal plan.' });
+        }
+
+        if (typeof title === 'string' && title.trim()) recipe.title = title.trim();
+        if (sourceUrl !== undefined) recipe.sourceUrl = sourceUrl ? String(sourceUrl).trim() : null;
+        if (notes !== undefined) recipe.notes = notes ? String(notes).trim() : null;
+        if (typeof isLocked === 'boolean') recipe.isLocked = isLocked;
+
+        await recipe.save();
+
+        io.to(String(groupId)).emit('meal_plan_updated', { groupId, recipeId: recipe.id });
+        return res.json(recipe);
+    } catch (err) {
+        const status = err.status || 500;
+        return res.status(status).json({ error: err.message || 'Failed to update recipe.' });
+    }
+}
+
 
 /**
  * POST /lists/:listId/items/bulk

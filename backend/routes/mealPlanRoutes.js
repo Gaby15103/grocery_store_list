@@ -10,6 +10,7 @@ router.put('/groups/:groupId/meal-plans/preferences', mealPlanController.updateP
 router.get('/groups/:groupId/meal-plans/current', mealPlanController.getCurrentMealPlan);
 router.post('/groups/:groupId/meal-plans/generate', mealPlanController.generateMealPlan);
 router.post('/groups/:groupId/meal-plans/recipes/:recipeId/swap', mealPlanController.swapRecipe);
+router.patch('/groups/:groupId/meal-plans/recipes/:recipeId', mealPlanController.updateRecipeMeta);
 
 // Bulk import checked recipe ingredients into a grocery list
 router.post('/lists/:listId/items/bulk', mealPlanController.bulkAddItems);

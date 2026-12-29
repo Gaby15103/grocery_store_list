@@ -66,17 +66,19 @@ const Type = sequelize.define('Type', {
 });
 
 const GroupMealPreferences = sequelize.define('GroupMealPreferences', {
-    id: {type: DataTypes.UUID, defaultValue: DataTypes.UUIDV4, primaryKey: true},
-    mealPlanEnabled: {type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false},
-    dislikes: {type: DataTypes.JSONB, allowNull: false, defaultValue: []},
-    preferredStyles: {type: DataTypes.JSONB, allowNull: false, defaultValue: []},
+    id: { type: DataTypes.UUID, defaultValue: DataTypes.UUIDV4, primaryKey: true },
+    mealPlanEnabled: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    dislikes: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
+    preferredStyles: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
+    pantryItems: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
+    mustUseIngredients: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
     spiceLevel: {
         type: DataTypes.ENUM('none', 'mild', 'medium', 'hot'),
         allowNull: false,
-        defaultValue: 'medium'
+        defaultValue: 'medium',
     },
-    minProtein: {type: DataTypes.INTEGER, allowNull: true},
-    maxCalories: {type: DataTypes.INTEGER, allowNull: true}
+    minProtein: { type: DataTypes.INTEGER, allowNull: true },
+    maxCalories: { type: DataTypes.INTEGER, allowNull: true },
 });
 
 const MealPlan = sequelize.define('MealPlan', {
@@ -90,17 +92,20 @@ const MealPlan = sequelize.define('MealPlan', {
 });
 
 const MealPlanRecipe = sequelize.define('MealPlanRecipe', {
-    id: {type: DataTypes.UUID, defaultValue: DataTypes.UUIDV4, primaryKey: true},
-    title: {type: DataTypes.STRING, allowNull: false},
-    sourceUrl: {type: DataTypes.TEXT, allowNull: true},
-    calories: {type: DataTypes.INTEGER, allowNull: true},
-    proteinG: {type: DataTypes.INTEGER, allowNull: true},
+    id: { type: DataTypes.UUID, defaultValue: DataTypes.UUIDV4, primaryKey: true },
+    title: { type: DataTypes.STRING, allowNull: false },
+    style: { type: DataTypes.STRING, allowNull: true },
+    prepMin: { type: DataTypes.INTEGER, allowNull: true },
+    sourceUrl: { type: DataTypes.TEXT, allowNull: true },
+    notes: { type: DataTypes.TEXT, allowNull: true },
+    calories: { type: DataTypes.INTEGER, allowNull: true },
+    proteinG: { type: DataTypes.INTEGER, allowNull: true },
     spiceLevel: {
         type: DataTypes.ENUM('none', 'mild', 'medium', 'hot'),
-        allowNull: true
+        allowNull: true,
     },
-    isLocked: {type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false},
-    ingredientsJson: {type: DataTypes.JSONB, allowNull: false, defaultValue: []}
+    isLocked: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    ingredientsJson: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
 });
 
 
