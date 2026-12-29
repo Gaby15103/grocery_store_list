@@ -1,16 +1,43 @@
-// services/hermesMealPlanService.js
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 
-const HERMES_URL = (process.env.HERMES_MEAL_PLAN_URL || 'http://192.168.1.190:9119').replace(/\/+$/, '');
-const HERMES_TOKEN = process.env.HERMES_MEAL_PLAN_TOKEN || '';
+const execFileAsync = promisify(execFile);
+
+const HERMES_CONTAINER = process.env.HERMES_CONTAINER || 'homelab-hermes';
 const HERMES_PROFILE = process.env.HERMES_MEAL_PLAN_PROFILE || 'grocery-meal-planner';
-const HERMES_TIMEOUT_MS = Number(process.env.HERMES_MEAL_PLAN_TIMEOUT_MS) || 60000;
+const HERMES_TIMEOUT_MS = Number(process.env.HERMES_MEAL_PLAN_TIMEOUT_MS || 90000);
 
-function stripMarkdownFences(text) {
-    return String(text || '')
-        .trim()
-        .replace(/^```(?:json)?\s*/i, '')
-        .replace(/\s*```$/, '')
-        .trim();
+function extractJsonPayload(raw) {
+    const text = String(raw || '').trim();
+    const fenced = text.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+    const candidate = fenced ? fenced[1].trim() : text;
+
+    try {
+        return JSON.parse(candidate);
+    } catch {
+        const firstObj = candidate.indexOf('{');
+        const firstArr = candidate.indexOf('[');
+        const start =
+            firstObj === -1 ? firstArr : firstArr === -1 ? firstObj : Math.min(firstObj, firstArr);
+        const end = Math.max(candidate.lastIndexOf('}'), candidate.lastIndexOf(']'));
+
+        if (start !== -1 && end > start) {
+            return JSON.parse(candidate.slice(start, end + 1));
+        }
+        throw new Error(`Hermes returned non-JSON output: ${text.slice(0, 300)}`);
+    }
+}
+
+export async function runHermesPrompt(prompt, { profile = HERMES_PROFILE, timeoutMs = HERMES_TIMEOUT_MS } = {}) {
+    const { stdout } = await execFileAsync(
+        'docker',
+        ['exec', '-i', HERMES_CONTAINER, 'hermes', '-p', profile, '-z', prompt],
+        {
+            timeout: timeoutMs,
+            maxBuffer: 4 * 1024 * 1024,
+        }
+    );
+    return extractJsonPayload(stdout);
 }
 
 function normalizeIngredients(ingredients, validTypeIds) {
@@ -27,115 +54,84 @@ function normalizeIngredients(ingredients, validTypeIds) {
 }
 
 function normalizeRecipe(r, validTypeIds) {
-    if (!r || typeof r !== 'object') return null;
-    const title = String(r.title || '').trim();
+    const src = r?.recipe ?? r;
+    if (!src || typeof src !== 'object') return null;
+    const title = String(src.title || '').trim();
     if (!title) return null;
 
     return {
         title,
-        sourceUrl: typeof r.sourceUrl === 'string' && r.sourceUrl.trim() ? r.sourceUrl.trim() : null,
-        calories: Number.isFinite(Number(r.calories)) ? Number(r.calories) : null,
-        proteinG: Number.isFinite(Number(r.proteinG)) ? Number(r.proteinG) : null,
-        spiceLevel: ['none', 'mild', 'medium', 'hot'].includes(r.spiceLevel) ? r.spiceLevel : null,
-        ingredients: normalizeIngredients(r.ingredients, validTypeIds),
+        sourceUrl: typeof src.sourceUrl === 'string' && src.sourceUrl.trim() ? src.sourceUrl.trim() : null,
+        calories: Number.isFinite(Number(src.calories)) ? Number(src.calories) : null,
+        proteinG: Number.isFinite(Number(src.proteinG)) ? Number(src.proteinG) : null,
+        spiceLevel: ['none', 'mild', 'medium', 'hot'].includes(src.spiceLevel) ? src.spiceLevel : null,
+        ingredients: normalizeIngredients(src.ingredients, validTypeIds),
     };
 }
 
-async function callHermesSkill(skill, payload) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), HERMES_TIMEOUT_MS);
-
-    try {
-        const res = await fetch(
-            `${HERMES_URL}/v1/chat/completions?profile=${encodeURIComponent(HERMES_PROFILE)}`,
-            {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    ...(HERMES_TOKEN ? { Authorization: `Bearer ${HERMES_TOKEN}` } : {}),
-                },
-                body: JSON.stringify({
-                    model: HERMES_PROFILE,
-                    messages: [
-                        { role: 'user', content: `${skill}:\n${JSON.stringify(payload)}` },
-                    ],
-                    temperature: 0.4,
-                }),
-                signal: controller.signal,
-            }
-        );
-
-        if (!res.ok) {
-            const body = await res.text().catch(() => '');
-            throw new Error(`Hermes skill "${skill}" failed with HTTP ${res.status}: ${body.slice(0, 300)}`);
-        }
-
-        const data = await res.json();
-        const rawContent = data?.choices?.[0]?.message?.content ?? data?.response ?? '';
-        const cleaned = stripMarkdownFences(rawContent);
-
-        try {
-            return JSON.parse(cleaned);
-        } catch (parseErr) {
-            throw new Error(
-                `Hermes skill "${skill}" returned invalid JSON: ${cleaned.slice(0, 300)}`
-            );
-        }
-    } finally {
-        clearTimeout(timer);
-    }
+function buildSkillPrompt(skill, schemaHint, payload) {
+    return [
+        `Skill: ${skill}`,
+        'Respond with ONLY valid JSON matching this structure (no prose, no markdown outside JSON):',
+        schemaHint,
+        'Input:',
+        JSON.stringify(payload),
+    ].join('\n');
 }
 
-exports.generateWeeklyRecipes = async ({
-                                           count = 5,
-                                           prefs = {},
-                                           includedIngredients = [],
-                                           types = [],
-                                       } = {}) => {
+export async function generateWeeklyRecipes({
+                                                count = 5,
+                                                prefs = {},
+                                                includedIngredients = [],
+                                                types = [],
+                                            } = {}) {
     const validTypeIds = new Set(types.map((t) => Number(t.id)));
-    const data = await callHermesSkill('weekly-meal-plan', {
-        count,
-        prefs,
-        includedIngredients,
-        types,
-    });
+    const data = await runHermesPrompt(
+        buildSkillPrompt(
+            'weekly-meal-plan',
+            '{"recipes":[{"title":"","sourceUrl":null,"calories":0,"proteinG":0,"spiceLevel":"mild","ingredients":[{"name":"","qty":"","unit":"","typeId":null,"storeType":"grocery"}]}]}',
+            { count, prefs, includedIngredients, types }
+        )
+    );
 
     const recipes = Array.isArray(data?.recipes) ? data.recipes : [];
     return recipes
         .slice(0, count)
         .map((r) => normalizeRecipe(r, validTypeIds))
         .filter(Boolean);
-};
+}
 
-exports.swapSingleRecipe = async ({
-                                      rejectedTitle,
-                                      reason = '',
-                                      existingTitles = [],
-                                      prefs = {},
-                                      types = [],
-                                  } = {}) => {
+export async function swapSingleRecipe({
+                                           rejectedTitle,
+                                           reason = '',
+                                           existingTitles = [],
+                                           prefs = {},
+                                           types = [],
+                                       } = {}) {
     const validTypeIds = new Set(types.map((t) => Number(t.id)));
-    const data = await callHermesSkill('swap-single-recipe', {
-        rejectedTitle,
-        reason,
-        existingTitles,
-        prefs,
-        types,
-    });
+    const data = await runHermesPrompt(
+        buildSkillPrompt(
+            'swap-single-recipe',
+            '{"title":"","sourceUrl":null,"calories":0,"proteinG":0,"spiceLevel":"mild","ingredients":[{"name":"","qty":"","unit":"","typeId":null,"storeType":"grocery"}]}',
+            { rejectedTitle, reason, existingTitles, prefs, types }
+        )
+    );
 
     return normalizeRecipe(data, validTypeIds);
-};
+}
 
-exports.askCulinaryQa = async ({
-                                   recipeTitle = '',
-                                   ingredients = [],
-                                   question,
-                               } = {}) => {
-    const data = await callHermesSkill('culinary-qa', {
-        recipeTitle,
-        ingredients,
-        question,
-    });
+export async function askCulinaryQa({
+                                        recipeTitle = '',
+                                        ingredients = [],
+                                        question,
+                                    } = {}) {
+    const data = await runHermesPrompt(
+        buildSkillPrompt(
+            'culinary-qa',
+            '{"answer":"","suggestedSubstitutions":[{"original":"","replacement":"","reason":""}]}',
+            { recipeTitle, ingredients, question }
+        )
+    );
 
     return {
         answer: typeof data?.answer === 'string' ? data.answer.trim() : '',
@@ -149,4 +145,4 @@ exports.askCulinaryQa = async ({
                 }))
             : [],
     };
-};
+}
