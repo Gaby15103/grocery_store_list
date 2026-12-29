@@ -16,7 +16,7 @@ const {
 /**
  * Helper: Verify the requester belongs to the group and meal planning is enabled.
  */
-async function verifyMealPlanAccess(groupId, email) {
+async function verifyMealPlanAccess(groupId, email, {requireEnabled = true}) {
     if (!email) {
         return {error: 'Email header missing', status: 400};
     }
@@ -33,8 +33,19 @@ async function verifyMealPlanAccess(groupId, email) {
         return {error: 'Forbidden: not a member of this group', status: 403};
     }
 
-    const prefs = await GroupMealPreferences.findOne({where: {GroupId: groupId}});
-    if (!prefs || !prefs.mealPlanEnabled) {
+    const [prefs] = await GroupMealPreferences.findOrCreate({
+        where: {GroupId: groupId},
+        defaults: {
+            mealPlanEnabled: true,
+            dislikes: [],
+            preferredStyles: [],
+            pantryItems: [],
+            mustUseIngredients: [],
+            spiceLevel: 'medium',
+        },
+    });
+
+    if (requireEnabled && (!prefs || !prefs.mealPlanEnabled)) {
         return {error: 'Meal planning is not enabled for this group', status: 403};
     }
 
@@ -249,20 +260,20 @@ exports.swapRecipe = async (req, res) => {
         res.status(500).json({error: e.message});
     }
 };
-exports.updateRecipeMeta = async  (req, res) => {
+exports.updateRecipeMeta = async (req, res) => {
     try {
-        const { groupId, recipeId } = req.params;
-        const { title, sourceUrl, notes, isLocked } = req.body ?? {};
+        const {groupId, recipeId} = req.params;
+        const {title, sourceUrl, notes, isLocked} = req.body ?? {};
 
-        await verifyMealPlanAccess(req.user, groupId, { requireEnabled: false });
+        await verifyMealPlanAccess(req.user, groupId, {requireEnabled: false});
 
         const recipe = await MealPlanRecipe.findOne({
-            where: { id: recipeId },
-            include: [{ model: MealPlan, where: { GroupId: groupId }, required: true }],
+            where: {id: recipeId},
+            include: [{model: MealPlan, where: {GroupId: groupId}, required: true}],
         });
 
         if (!recipe) {
-            return res.status(404).json({ error: 'Recipe not found in this group meal plan.' });
+            return res.status(404).json({error: 'Recipe not found in this group meal plan.'});
         }
 
         if (typeof title === 'string' && title.trim()) recipe.title = title.trim();
@@ -272,11 +283,11 @@ exports.updateRecipeMeta = async  (req, res) => {
 
         await recipe.save();
 
-        io.to(String(groupId)).emit('meal_plan_updated', { groupId, recipeId: recipe.id });
+        io.to(String(groupId)).emit('meal_plan_updated', {groupId, recipeId: recipe.id});
         return res.json(recipe);
     } catch (err) {
         const status = err.status || 500;
-        return res.status(status).json({ error: err.message || 'Failed to update recipe.' });
+        return res.status(status).json({error: err.message || 'Failed to update recipe.'});
     }
 }
 
