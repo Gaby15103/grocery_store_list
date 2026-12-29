@@ -1,6 +1,7 @@
 const hermesMealPlanService = require('../services/hermesMealPlanService');
 const { startMealPlanJob, getMealPlanJob } = require('../services/mealPlanJobService');
 
+
 const {
     Group,
     User,
@@ -334,6 +335,81 @@ exports.updateRecipeMeta = async (req, res) => {
         return res.status(status).json({ error: err.message || 'Failed to update recipe.' });
     }
 }
+
+// GET /groups/:groupId/meal-plans/history
+exports.getMealPlanHistory = async (req, res) => {
+    try {
+        const { groupId } = req.params;
+
+        const plans = await MealPlan.findAll({
+            where: { GroupId: groupId },
+            include: [
+                {
+                    model: MealPlanRecipe,
+                    as: 'recipes', // match your existing association alias
+                },
+            ],
+            order: [
+                ['weekStart', 'DESC'],
+                ['createdAt', 'DESC'],
+            ],
+        });
+
+        // Group by weekStart (YYYY-MM-DD)
+        const byWeekMap = new Map();
+        for (const plan of plans) {
+            const weekKey = plan.weekStart;
+            if (!byWeekMap.has(weekKey)) {
+                byWeekMap.set(weekKey, { weekStart: weekKey, versions: [] });
+            }
+            byWeekMap.get(weekKey).versions.push({
+                id: plan.id,
+                weekStart: plan.weekStart,
+                status: plan.status,
+                createdAt: plan.createdAt,
+                recipesCount: (plan.recipes || []).length,
+                recipes: plan.recipes || [],
+            });
+        }
+
+        return res.json(Array.from(byWeekMap.values()));
+    } catch (err) {
+        console.error('getMealPlanHistory error:', err);
+        return res.status(500).json({ error: 'Impossible de charger l’historique.' });
+    }
+};
+
+// POST /groups/:groupId/meal-plans/:planId/restore
+exports.restoreMealPlanVersion = async (req, res) => {
+    const t = await sequelize.transaction();
+    try {
+        const { groupId, planId } = req.params;
+
+        const target = await MealPlan.findOne({
+            where: { id: planId, GroupId: groupId },
+            transaction: t,
+        });
+        if (!target) {
+            await t.rollback();
+            return res.status(404).json({ error: 'Version introuvable.' });
+        }
+
+        await MealPlan.update(
+            { status: 'archived' },
+            { where: { GroupId: groupId, status: 'active' }, transaction: t }
+        );
+
+        target.status = 'active';
+        await target.save({ transaction: t });
+
+        await t.commit();
+        return res.json({ restoredId: target.id });
+    } catch (err) {
+        await t.rollback();
+        console.error('restoreMealPlanVersion error:', err);
+        return res.status(500).json({ error: 'Restauration impossible.' });
+    }
+};
 
 
 /**
