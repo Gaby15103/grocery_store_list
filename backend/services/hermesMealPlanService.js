@@ -1,5 +1,5 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
 
 const execFileAsync = promisify(execFile);
 
@@ -28,7 +28,10 @@ function extractJsonPayload(raw) {
     }
 }
 
-export async function runHermesPrompt(prompt, { profile = HERMES_PROFILE, timeoutMs = HERMES_TIMEOUT_MS } = {}) {
+async function runHermesPrompt(
+    prompt,
+    { profile = HERMES_PROFILE, timeoutMs = HERMES_TIMEOUT_MS } = {}
+) {
     const { stdout } = await execFileAsync(
         'docker',
         ['exec', '-i', HERMES_CONTAINER, 'hermes', '-p', profile, '-z', prompt],
@@ -54,7 +57,7 @@ function normalizeIngredients(ingredients, validTypeIds) {
 }
 
 function normalizeRecipe(r, validTypeIds) {
-    const src = r?.recipe ?? r;
+    const src = r && r.recipe ? r.recipe : r;
     if (!src || typeof src !== 'object') return null;
     const title = String(src.title || '').trim();
     if (!title) return null;
@@ -79,12 +82,12 @@ function buildSkillPrompt(skill, schemaHint, payload) {
     ].join('\n');
 }
 
-export async function generateWeeklyRecipes({
-                                                count = 5,
-                                                prefs = {},
-                                                includedIngredients = [],
-                                                types = [],
-                                            } = {}) {
+async function generateWeeklyRecipes({
+                                         count = 5,
+                                         prefs = {},
+                                         includedIngredients = [],
+                                         types = [],
+                                     } = {}) {
     const validTypeIds = new Set(types.map((t) => Number(t.id)));
     const data = await runHermesPrompt(
         buildSkillPrompt(
@@ -94,20 +97,20 @@ export async function generateWeeklyRecipes({
         )
     );
 
-    const recipes = Array.isArray(data?.recipes) ? data.recipes : [];
+    const recipes = Array.isArray(data && data.recipes) ? data.recipes : [];
     return recipes
         .slice(0, count)
         .map((r) => normalizeRecipe(r, validTypeIds))
         .filter(Boolean);
 }
 
-export async function swapSingleRecipe({
-                                           rejectedTitle,
-                                           reason = '',
-                                           existingTitles = [],
-                                           prefs = {},
-                                           types = [],
-                                       } = {}) {
+async function swapSingleRecipe({
+                                    rejectedTitle,
+                                    reason = '',
+                                    existingTitles = [],
+                                    prefs = {},
+                                    types = [],
+                                } = {}) {
     const validTypeIds = new Set(types.map((t) => Number(t.id)));
     const data = await runHermesPrompt(
         buildSkillPrompt(
@@ -120,11 +123,11 @@ export async function swapSingleRecipe({
     return normalizeRecipe(data, validTypeIds);
 }
 
-export async function askCulinaryQa({
-                                        recipeTitle = '',
-                                        ingredients = [],
-                                        question,
-                                    } = {}) {
+async function askCulinaryQa({
+                                 recipeTitle = '',
+                                 ingredients = [],
+                                 question,
+                             } = {}) {
     const data = await runHermesPrompt(
         buildSkillPrompt(
             'culinary-qa',
@@ -134,8 +137,8 @@ export async function askCulinaryQa({
     );
 
     return {
-        answer: typeof data?.answer === 'string' ? data.answer.trim() : '',
-        suggestedSubstitutions: Array.isArray(data?.suggestedSubstitutions)
+        answer: typeof (data && data.answer) === 'string' ? data.answer.trim() : '',
+        suggestedSubstitutions: Array.isArray(data && data.suggestedSubstitutions)
             ? data.suggestedSubstitutions
                 .filter((s) => s && typeof s.replacement === 'string')
                 .map((s) => ({
@@ -146,3 +149,10 @@ export async function askCulinaryQa({
             : [],
     };
 }
+
+module.exports = {
+    runHermesPrompt,
+    generateWeeklyRecipes,
+    swapSingleRecipe,
+    askCulinaryQa,
+};
