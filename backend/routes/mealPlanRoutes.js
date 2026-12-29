@@ -19,7 +19,7 @@ router.post('/hermes/groups/:groupId/meal-plans/ingest', mealPlanController.inge
 // Bulk import checked recipe ingredients into a grocery list
 router.post('/lists/:listId/items/bulk', mealPlanController.bulkAddItems);
 
-router.get('/groups/:groupId/meal-plans/history', authenticate, mealPlanController.getMealPlanHistory);
-router.post('/groups/:groupId/meal-plans/:planId/restore', authenticate, mealPlanController.restoreMealPlanVersion);
+router.get('/groups/:groupId/meal-plans/history', mealPlanController.getMealPlanHistory);
+router.post('/groups/:groupId/meal-plans/:planId/restore', mealPlanController.restoreMealPlanVersion);
 
 module.exports = router;
