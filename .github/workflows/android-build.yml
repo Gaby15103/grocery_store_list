@@ -54,8 +54,12 @@ jobs:
         run: |
           printf 'EXPO_PUBLIC_API_URL=%s\n' "$EXPO_PUBLIC_API_URL" > .env
 
+      - name: Prebuild Android native project
+        run: npx expo prebuild --platform android --no-install
+
       - name: Configure local.properties & Gradle JDK
         run: |
+          mkdir -p android
           printf 'sdk.dir=%s\n' "$ANDROID_HOME" > android/local.properties
           grep -q '^org.gradle.java.home=' android/gradle.properties || \
             printf '\norg.gradle.java.home=%s\n' "$JAVA_HOME" >> android/gradle.properties
