@@ -21,7 +21,7 @@ import {useGroups} from '@/context/groupContext';
 import {useItems} from '@/context/itemContext';
 import {useMealPlan} from '@/context/mealPlanContext';
 import {MealPlanRecipe, RecipeIngredient, SpiceLevel, StoreType} from '@/types/models';
-import {mealPlanApiClient} from "@/services/api/mealPlanApiClient";
+import {mealPlanApiClient} from '@/services/api/mealPlanApiClient';
 
 type TabKey = 'plan' | 'config';
 type SwapReasonKey = 'too_similar' | 'too_spicy' | 'too_long';
@@ -53,7 +53,7 @@ const SWAP_REASONS: { key: SwapReasonKey; label: string }[] = [
 const ingKey = (recipeId: string, idx: number, name: string) =>
     `${recipeId}:${idx}:${name.trim().toLowerCase()}`;
 
-function RecipeLinkPreview({ url, colors }: { url: string; colors: any }) {
+function RecipeLinkPreview({url, colors}: { url: string; colors: any }) {
     let host = url;
     let path = '';
     try {
@@ -86,17 +86,17 @@ function RecipeLinkPreview({ url, colors }: { url: string; colors: any }) {
                 size={15}
                 color={colors.primary}
             />
-            <View style={{ flex: 1 }}>
-                <Text style={{ color: colors.text, fontSize: 11, fontWeight: '700' }} numberOfLines={1}>
+            <View style={{flex: 1}}>
+                <Text style={{color: colors.text, fontSize: 11, fontWeight: '700'}} numberOfLines={1}>
                     {isOwnRecipeSite ? 'Recette maison' : 'Lien de référence'} · {host}
                 </Text>
                 {path ? (
-                    <Text style={{ color: colors.subtext, fontSize: 10 }} numberOfLines={1}>
+                    <Text style={{color: colors.subtext, fontSize: 10}} numberOfLines={1}>
                         {path}
                     </Text>
                 ) : null}
             </View>
-            <Ionicons name="open-outline" size={14} color={colors.subtext} />
+            <Ionicons name="open-outline" size={14} color={colors.subtext}/>
         </Pressable>
     );
 }
@@ -139,6 +139,7 @@ export default function MealPlanScreen() {
     const [checkedKeys, setCheckedKeys] = useState<Record<string, boolean>>({});
     const [isImporting, setIsImporting] = useState(false);
     const [isSavingPrefs, setIsSavingPrefs] = useState(false);
+    const [hasUnsavedPrefs, setHasUnsavedPrefs] = useState(false);
 
     // Preferences draft synced from backend `preferences`
     const [enabledStyles, setEnabledStyles] = useState<string[]>(DEFAULT_STYLE_CATALOG.slice(0, 4));
@@ -247,6 +248,7 @@ export default function MealPlanScreen() {
             void refreshData();
         }, [refreshData])
     );
+
     useEffect(() => {
         const sub = AppState.addEventListener('change', (state) => {
             if (state === 'active') {
@@ -289,6 +291,7 @@ export default function MealPlanScreen() {
         };
         if (Array.isArray(ext.pantryItems)) setPantryList(ext.pantryItems);
         if (Array.isArray(ext.mustUseIngredients)) setMustUseList(ext.mustUseIngredients);
+        setHasUnsavedPrefs(false);
     }, [preferences]);
 
     const allStyles = useMemo(
@@ -352,6 +355,7 @@ export default function MealPlanScreen() {
         const val = raw.trim();
         if (!val) return;
         setter((prev) => (prev.some((x) => x.toLowerCase() === val.toLowerCase()) ? prev : [...prev, val]));
+        setHasUnsavedPrefs(true);
         clear('');
     };
 
@@ -359,6 +363,7 @@ export default function MealPlanScreen() {
         setEnabledStyles((prev) =>
             prev.includes(label) ? prev.filter((s) => s !== label) : [...prev, label]
         );
+        setHasUnsavedPrefs(true);
     };
 
     const addCustomStyle = () => {
@@ -366,11 +371,12 @@ export default function MealPlanScreen() {
         if (!label) return;
         setCustomStyles((prev) => (prev.includes(label) ? prev : [...prev, label]));
         setEnabledStyles((prev) => (prev.includes(label) ? prev : [...prev, label]));
+        setHasUnsavedPrefs(true);
         setNewStyleInput('');
     };
 
-    const handleSaveAndGenerate = async () => {
-        if (!groupId || isGenerating || activeJobId) return;
+    const handleSavePreferences = async () => {
+        if (!groupId || isSavingPrefs) return;
         setIsSavingPrefs(true);
         try {
             await savePreferences(groupId, {
@@ -380,6 +386,30 @@ export default function MealPlanScreen() {
                 pantryItems: pantryList,
                 mustUseIngredients: mustUseList,
             } as any);
+            setHasUnsavedPrefs(false);
+            Alert.alert('Sauvegardé', 'Préférences enregistrées (aucune génération lancée).');
+        } catch (e: any) {
+            Alert.alert('Erreur', e?.message || 'Impossible de sauvegarder les préférences.');
+        } finally {
+            setIsSavingPrefs(false);
+        }
+    };
+
+    const handleGeneratePlan = async () => {
+        if (!groupId || isGenerating || activeJobId || isSavingPrefs) return;
+        try {
+            if (hasUnsavedPrefs) {
+                setIsSavingPrefs(true);
+                await savePreferences(groupId, {
+                    preferredStyles: enabledStyles,
+                    dislikes: excludeList,
+                    spiceLevel,
+                    pantryItems: pantryList,
+                    mustUseIngredients: mustUseList,
+                } as any);
+                setHasUnsavedPrefs(false);
+                setIsSavingPrefs(false);
+            }
             await generateWeeklyPlan(groupId, {
                 count: mealCount,
                 includedIngredients: mustUseList,
@@ -387,10 +417,19 @@ export default function MealPlanScreen() {
             setCheckedKeys({});
             setActiveTab('plan');
         } catch (e: any) {
-            Alert.alert('Erreur', e?.message || 'Impossible de mettre à jour le plan.');
-        } finally {
             setIsSavingPrefs(false);
+            Alert.alert('Erreur', e?.message || 'Impossible de générer le plan.');
         }
+    };
+
+    const openSwapModal = (recipe: MealPlanRecipe) => {
+        if (recipe.isLocked) {
+            Alert.alert('Recette verrouillée', 'Déverrouillez la recette avant de la remplacer.');
+            return;
+        }
+        setSwapTarget(recipe);
+        setSwapReason('too_similar');
+        setSwapNote('');
     };
 
     const handleSwapConfirm = async () => {
@@ -481,6 +520,7 @@ export default function MealPlanScreen() {
     };
 
     const recipes = currentPlan?.recipes ?? [];
+    const isBusyGen = isGenerating || !!activeJobId;
 
     return (
         <View style={[styles.container, {backgroundColor: colors.background}]}>
@@ -507,11 +547,14 @@ export default function MealPlanScreen() {
                     onPress={() => setActiveTab('plan')}
                     style={[styles.tabItem, activeTab === 'plan' && {
                         borderBottomColor: colors.primary,
-                        borderBottomWidth: 2
+                        borderBottomWidth: 2,
                     }]}
                 >
-                    <Ionicons name="calendar-outline" size={18}
-                              color={activeTab === 'plan' ? colors.primary : colors.subtext}/>
+                    <Ionicons
+                        name="calendar-outline"
+                        size={18}
+                        color={activeTab === 'plan' ? colors.primary : colors.subtext}
+                    />
                     <Text style={[styles.tabText, {color: activeTab === 'plan' ? colors.primary : colors.subtext}]}>
                         Semaine ({recipes.length})
                     </Text>
@@ -520,13 +563,16 @@ export default function MealPlanScreen() {
                     onPress={() => setActiveTab('config')}
                     style={[styles.tabItem, activeTab === 'config' && {
                         borderBottomColor: colors.primary,
-                        borderBottomWidth: 2
+                        borderBottomWidth: 2,
                     }]}
                 >
-                    <Ionicons name="options-outline" size={18}
-                              color={activeTab === 'config' ? colors.primary : colors.subtext}/>
+                    <Ionicons
+                        name="options-outline"
+                        size={18}
+                        color={activeTab === 'config' ? colors.primary : colors.subtext}
+                    />
                     <Text style={[styles.tabText, {color: activeTab === 'config' ? colors.primary : colors.subtext}]}>
-                        Préférences ({enabledStyles.length})
+                        Préférences ({enabledStyles.length}){hasUnsavedPrefs ? ' •' : ''}
                     </Text>
                 </Pressable>
             </View>
@@ -536,23 +582,26 @@ export default function MealPlanScreen() {
                     <Text style={{color: '#ef4444', fontSize: 12, fontWeight: '600'}}>{errorMessage}</Text>
                 </View>
             ) : null}
-            {isGenerating || activeJobId ? (
+
+            {isBusyGen ? (
                 <View style={[styles.jobBanner, {backgroundColor: `${colors.primary}14`, borderColor: colors.primary}]}>
                     <ActivityIndicator size="small" color={colors.primary}/>
                     <Text style={[styles.jobBannerText, {color: colors.text}]}>
-                        {jobStatusText || 'Génération Hermes en cours…'}
+                        {jobStatusText || 'Génération en cours…'}
                     </Text>
                 </View>
             ) : null}
 
-            <ScrollView contentContainerStyle={styles.scrollContent}
-                        refreshControl={
-                            <RefreshControl
-                                refreshing={isRefreshing}
-                                onRefresh={() => void onPullRefresh()}
-                                tintColor={colors.primary}
-                            />
-                        }>
+            <ScrollView
+                contentContainerStyle={styles.scrollContent}
+                refreshControl={
+                    <RefreshControl
+                        refreshing={isRefreshing}
+                        onRefresh={() => void onPullRefresh()}
+                        tintColor={colors.primary}
+                    />
+                }
+            >
                 {activeTab === 'plan' ? (
                     isLoading && !currentPlan ? (
                         <ActivityIndicator size="large" color={colors.primary} style={{marginTop: 32}}/>
@@ -560,26 +609,32 @@ export default function MealPlanScreen() {
                         <View style={[styles.sectionCard, {backgroundColor: colors.card, borderColor: colors.border}]}>
                             <Text style={[styles.sectionTitle, {color: colors.text}]}>Aucun plan actif</Text>
                             <Text style={[styles.noteText, {color: colors.subtext}]}>
-                                Configurez vos styles et ingrédients dans Préférences, puis générez le plan.
+                                Configurez vos styles dans Préférences, sauvegardez, puis générez le plan.
                             </Text>
                         </View>
                     ) : (
                         recipes.map((recipe, rIdx) => {
                             const expanded = expandedId === recipe.id;
                             const ingredients = recipe.ingredientsJson ?? [];
+                            const isSwapping = swappingRecipeId === recipe.id;
                             return (
-                                <View key={recipe.id}
-                                      style={[styles.card, {backgroundColor: colors.card, borderColor: colors.border}]}>
-                                    <Pressable style={styles.cardHeader}
-                                               onPress={() => setExpandedId(expanded ? null : recipe.id)}>
-                                        <View style={{flex: 1}}>
+                                <View
+                                    key={recipe.id}
+                                    style={[styles.card, {backgroundColor: colors.card, borderColor: colors.border}]}
+                                >
+                                    <View style={styles.cardHeader}>
+                                        <Pressable
+                                            style={{flex: 1}}
+                                            onPress={() => setExpandedId(expanded ? null : recipe.id)}
+                                        >
                                             <View style={styles.cardMetaRow}>
-                                                <Text
-                                                    style={[styles.dayBadge, {color: colors.primary}]}>Jour {rIdx + 1}</Text>
+                                                <Text style={[styles.dayBadge, {color: colors.primary}]}>
+                                                    Jour {rIdx + 1}
+                                                </Text>
                                                 {(recipe as any).style ? (
                                                     <Text style={[styles.stylePill, {
                                                         backgroundColor: `${colors.primary}20`,
-                                                        color: colors.primary
+                                                        color: colors.primary,
                                                     }]}>
                                                         {(recipe as any).style}
                                                     </Text>
@@ -594,10 +649,12 @@ export default function MealPlanScreen() {
                                                 ].filter(Boolean).join(' · ')}
                                             </Text>
                                             {recipe.notes ? (
-                                                <Text style={[styles.noteText, {color: colors.subtext}]}>Note
-                                                    : {recipe.notes}</Text>
+                                                <Text style={[styles.noteText, {color: colors.subtext}]}>
+                                                    Note : {recipe.notes}
+                                                </Text>
                                             ) : null}
-                                        </View>
+                                        </Pressable>
+
                                         <View style={styles.cardActions}>
                                             <Pressable onPress={() => void toggleLock(recipe)} style={styles.iconBtn}>
                                                 <Ionicons
@@ -607,39 +664,47 @@ export default function MealPlanScreen() {
                                                 />
                                             </Pressable>
                                             <Pressable
-                                                onPress={() => {
-                                                    setSwapTarget(recipe);
-                                                    setSwapReason('too_similar');
-                                                    setSwapNote('');
-                                                }}
-                                                disabled={swappingRecipeId === recipe.id}
-                                                style={styles.iconBtn}
+                                                onPress={() => openSwapModal(recipe)}
+                                                disabled={isSwapping || !!recipe.isLocked}
+                                                style={[
+                                                    styles.swapChipBtn,
+                                                    {borderColor: colors.border},
+                                                    (isSwapping || recipe.isLocked) && styles.disabled,
+                                                ]}
                                             >
-                                                {swappingRecipeId === recipe.id ? (
+                                                {isSwapping ? (
                                                     <ActivityIndicator size="small" color={colors.primary}/>
                                                 ) : (
-                                                    <Ionicons name="swap-horizontal" size={20} color={colors.text}/>
+                                                    <>
+                                                        <Ionicons name="swap-horizontal" size={15} color={colors.primary}/>
+                                                        <Text style={{color: colors.primary, fontSize: 11, fontWeight: '700'}}>
+                                                            Swap
+                                                        </Text>
+                                                    </>
                                                 )}
                                             </Pressable>
                                             <Pressable onPress={() => openEditMetaModal(recipe)} style={styles.iconBtn}>
                                                 <Ionicons name="create-outline" size={20} color={colors.text}/>
                                             </Pressable>
                                         </View>
-                                    </Pressable>
+                                    </View>
 
                                     {expanded && (
                                         <View style={[styles.tableWrap, {borderTopColor: colors.border}]}>
                                             {ingredients.map((ing, idx) => {
                                                 const key = ingKey(recipe.id, idx, ing.name);
-                                                const isChecked = !!checkedKeys[key] || pendingItemNames.has(ing.name.trim().toLowerCase());
+                                                const isChecked =
+                                                    !!checkedKeys[key] || pendingItemNames.has(ing.name.trim().toLowerCase());
                                                 return (
-                                                    <View key={key}
-                                                          style={[styles.tableRow, {borderBottomColor: colors.border}]}>
+                                                    <View
+                                                        key={key}
+                                                        style={[styles.tableRow, {borderBottomColor: colors.border}]}
+                                                    >
                                                         <Pressable
                                                             style={styles.tdName}
                                                             onPress={() => setCheckedKeys((p) => ({
                                                                 ...p,
-                                                                [key]: !p[key]
+                                                                [key]: !p[key],
                                                             }))}
                                                         >
                                                             <Ionicons
@@ -648,19 +713,28 @@ export default function MealPlanScreen() {
                                                                 color={isChecked ? colors.primary : colors.subtext}
                                                             />
                                                             <Text
-                                                                style={[styles.tdText, {color: isChecked ? colors.subtext : colors.text}, isChecked && styles.strike]}>
-                                                                {ing.name} {[ing.qty, ing.unit].filter(Boolean).join(' ') ? `(${[ing.qty, ing.unit].filter(Boolean).join(' ')})` : ''}
+                                                                style={[
+                                                                    styles.tdText,
+                                                                    {color: isChecked ? colors.subtext : colors.text},
+                                                                    isChecked && styles.strike,
+                                                                ]}
+                                                            >
+                                                                {ing.name}{' '}
+                                                                {[ing.qty, ing.unit].filter(Boolean).join(' ')
+                                                                    ? `(${[ing.qty, ing.unit].filter(Boolean).join(' ')})`
+                                                                    : ''}
                                                             </Text>
                                                         </Pressable>
                                                         <Pressable
                                                             onPress={() => {
                                                                 if (!listId || !groupId) return;
-                                                                void importIngredientsToList(listId, groupId, [ing]).then(() => loadItems(listId, groupId));
+                                                                void importIngredientsToList(listId, groupId, [ing]).then(() =>
+                                                                    loadItems(listId, groupId)
+                                                                );
                                                             }}
                                                             style={styles.rowActionBtn}
                                                         >
-                                                            <Ionicons name="add-circle-outline" size={18}
-                                                                      color={colors.primary}/>
+                                                            <Ionicons name="add-circle-outline" size={18} color={colors.primary}/>
                                                         </Pressable>
                                                     </View>
                                                 );
@@ -671,7 +745,7 @@ export default function MealPlanScreen() {
                                                     style={[styles.input, {
                                                         color: colors.text,
                                                         borderColor: colors.border,
-                                                        backgroundColor: colors.inputBg ?? colors.background
+                                                        backgroundColor: colors.inputBg ?? colors.background,
                                                     }]}
                                                     placeholder="Ajouter ingrédient..."
                                                     placeholderTextColor={colors.subtext}
@@ -682,7 +756,7 @@ export default function MealPlanScreen() {
                                                     style={[styles.qtyInput, {
                                                         color: colors.text,
                                                         borderColor: colors.border,
-                                                        backgroundColor: colors.inputBg ?? colors.background
+                                                        backgroundColor: colors.inputBg ?? colors.background,
                                                     }]}
                                                     placeholder="Qté"
                                                     placeholderTextColor={colors.subtext}
@@ -697,22 +771,16 @@ export default function MealPlanScreen() {
                                                         {quickIngStore === 'costco' ? 'Costco' : 'Épic.'}
                                                     </Text>
                                                 </Pressable>
-                                                <Pressable style={[styles.addBtn, {backgroundColor: colors.primary}]}
-                                                           onPress={() => void addRecipeIngredient(recipe)}>
+                                                <Pressable
+                                                    style={[styles.addBtn, {backgroundColor: colors.primary}]}
+                                                    onPress={() => void addRecipeIngredient(recipe)}
+                                                >
                                                     <Ionicons name="add" size={20} color="#fff"/>
                                                 </Pressable>
                                             </View>
 
                                             {recipe.sourceUrl ? (
-                                                <Pressable style={styles.sourceBtn}
-                                                           onPress={() => void Linking.openURL(recipe.sourceUrl!)}>
-                                                    <Ionicons name="open-outline" size={14} color={colors.primary}/>
-                                                    <Text style={{
-                                                        color: colors.primary,
-                                                        fontSize: 12,
-                                                        fontWeight: '600'
-                                                    }}>{recipe.sourceUrl}</Text>
-                                                </Pressable>
+                                                <RecipeLinkPreview url={recipe.sourceUrl} colors={colors}/>
                                             ) : null}
                                         </View>
                                     )}
@@ -739,7 +807,7 @@ export default function MealPlanScreen() {
                                     style={[styles.input, {
                                         color: colors.text,
                                         borderColor: colors.border,
-                                        backgroundColor: colors.inputBg ?? colors.background
+                                        backgroundColor: colors.inputBg ?? colors.background,
                                     }]}
                                     placeholder="Ajouter un style..."
                                     placeholderTextColor={colors.subtext}
@@ -747,8 +815,7 @@ export default function MealPlanScreen() {
                                     onChangeText={setNewStyleInput}
                                     onSubmitEditing={addCustomStyle}
                                 />
-                                <Pressable style={[styles.addBtn, {backgroundColor: colors.primary}]}
-                                           onPress={addCustomStyle}>
+                                <Pressable style={[styles.addBtn, {backgroundColor: colors.primary}]} onPress={addCustomStyle}>
                                     <Ionicons name="add" size={20} color="#fff"/>
                                 </Pressable>
                             </View>
@@ -756,8 +823,9 @@ export default function MealPlanScreen() {
 
                         <View style={[styles.sectionCard, {backgroundColor: colors.card, borderColor: colors.border}]}>
                             <View style={styles.rowBetween}>
-                                <Text style={[styles.sectionTitle, {color: colors.text}]}>Garde-manger
-                                    ({pantryList.length})</Text>
+                                <Text style={[styles.sectionTitle, {color: colors.text}]}>
+                                    Garde-manger ({pantryList.length})
+                                </Text>
                                 <Pressable onPress={() => setPantryExpanded((e) => !e)}>
                                     <Text style={{color: colors.primary, fontSize: 12, fontWeight: '600'}}>
                                         {pantryExpanded ? 'Réduire' : 'Tout voir'}
@@ -769,7 +837,7 @@ export default function MealPlanScreen() {
                                     marginTop: 8,
                                     color: colors.text,
                                     borderColor: colors.border,
-                                    backgroundColor: colors.inputBg ?? colors.background
+                                    backgroundColor: colors.inputBg ?? colors.background,
                                 }]}
                                 placeholder="Filtrer..."
                                 placeholderTextColor={colors.subtext}
@@ -778,8 +846,14 @@ export default function MealPlanScreen() {
                             />
                             <View style={styles.chipRow}>
                                 {filteredPantry.map((item) => (
-                                    <Pressable key={item} style={[styles.chip, {borderColor: colors.border}]}
-                                               onPress={() => setPantryList((p) => p.filter((x) => x !== item))}>
+                                    <Pressable
+                                        key={item}
+                                        style={[styles.chip, {borderColor: colors.border}]}
+                                        onPress={() => {
+                                            setPantryList((p) => p.filter((x) => x !== item));
+                                            setHasUnsavedPrefs(true);
+                                        }}
+                                    >
                                         <Text style={{color: colors.text, fontSize: 12}}>{item}</Text>
                                         <Ionicons name="close" size={13} color={colors.subtext}/>
                                     </Pressable>
@@ -790,15 +864,17 @@ export default function MealPlanScreen() {
                                     style={[styles.input, {
                                         color: colors.text,
                                         borderColor: colors.border,
-                                        backgroundColor: colors.inputBg ?? colors.background
+                                        backgroundColor: colors.inputBg ?? colors.background,
                                     }]}
                                     placeholder="Déjà à la maison..."
                                     placeholderTextColor={colors.subtext}
                                     value={pantryInput}
                                     onChangeText={setPantryInput}
                                 />
-                                <Pressable style={[styles.addBtn, {backgroundColor: colors.primary}]}
-                                           onPress={() => addChip(pantryInput, setPantryList, setPantryInput)}>
+                                <Pressable
+                                    style={[styles.addBtn, {backgroundColor: colors.primary}]}
+                                    onPress={() => addChip(pantryInput, setPantryList, setPantryInput)}
+                                >
                                     <Ionicons name="add" size={20} color="#fff"/>
                                 </Pressable>
                             </View>
@@ -808,8 +884,14 @@ export default function MealPlanScreen() {
                             <Text style={[styles.sectionTitle, {color: colors.text}]}>À utiliser cette semaine</Text>
                             <View style={styles.chipRow}>
                                 {mustUseList.map((item) => (
-                                    <Pressable key={item} style={[styles.chip, {borderColor: colors.primary}]}
-                                               onPress={() => setMustUseList((p) => p.filter((x) => x !== item))}>
+                                    <Pressable
+                                        key={item}
+                                        style={[styles.chip, {borderColor: colors.primary}]}
+                                        onPress={() => {
+                                            setMustUseList((p) => p.filter((x) => x !== item));
+                                            setHasUnsavedPrefs(true);
+                                        }}
+                                    >
                                         <Text style={{color: colors.primary, fontSize: 12}}>{item}</Text>
                                         <Ionicons name="close" size={13} color={colors.primary}/>
                                     </Pressable>
@@ -820,25 +902,34 @@ export default function MealPlanScreen() {
                                     style={[styles.input, {
                                         color: colors.text,
                                         borderColor: colors.border,
-                                        backgroundColor: colors.inputBg ?? colors.background
+                                        backgroundColor: colors.inputBg ?? colors.background,
                                     }]}
                                     placeholder="Ingrédient prioritaire..."
                                     placeholderTextColor={colors.subtext}
                                     value={mustUseInput}
                                     onChangeText={setMustUseInput}
                                 />
-                                <Pressable style={[styles.addBtn, {backgroundColor: colors.primary}]}
-                                           onPress={() => addChip(mustUseInput, setMustUseList, setMustUseInput)}>
+                                <Pressable
+                                    style={[styles.addBtn, {backgroundColor: colors.primary}]}
+                                    onPress={() => addChip(mustUseInput, setMustUseList, setMustUseInput)}
+                                >
                                     <Ionicons name="add" size={20} color="#fff"/>
                                 </Pressable>
                             </View>
 
-                            <Text style={[styles.sectionTitle, {color: colors.text, marginTop: 14}]}>Exclusions
-                                strictes</Text>
+                            <Text style={[styles.sectionTitle, {color: colors.text, marginTop: 14}]}>
+                                Exclusions strictes
+                            </Text>
                             <View style={styles.chipRow}>
                                 {excludeList.map((item) => (
-                                    <Pressable key={item} style={[styles.chip, {borderColor: '#ef4444'}]}
-                                               onPress={() => setExcludeList((p) => p.filter((x) => x !== item))}>
+                                    <Pressable
+                                        key={item}
+                                        style={[styles.chip, {borderColor: '#ef4444'}]}
+                                        onPress={() => {
+                                            setExcludeList((p) => p.filter((x) => x !== item));
+                                            setHasUnsavedPrefs(true);
+                                        }}
+                                    >
                                         <Text style={{color: '#ef4444', fontSize: 12}}>{item}</Text>
                                         <Ionicons name="close" size={13} color="#ef4444"/>
                                     </Pressable>
@@ -849,15 +940,17 @@ export default function MealPlanScreen() {
                                     style={[styles.input, {
                                         color: colors.text,
                                         borderColor: colors.border,
-                                        backgroundColor: colors.inputBg ?? colors.background
+                                        backgroundColor: colors.inputBg ?? colors.background,
                                     }]}
                                     placeholder="Exclure un aliment..."
                                     placeholderTextColor={colors.subtext}
                                     value={excludeInput}
                                     onChangeText={setExcludeInput}
                                 />
-                                <Pressable style={[styles.addBtn, {backgroundColor: '#ef4444'}]}
-                                           onPress={() => addChip(excludeInput, setExcludeList, setExcludeInput)}>
+                                <Pressable
+                                    style={[styles.addBtn, {backgroundColor: '#ef4444'}]}
+                                    onPress={() => addChip(excludeInput, setExcludeList, setExcludeInput)}
+                                >
                                     <Ionicons name="add" size={20} color="#fff"/>
                                 </Pressable>
                             </View>
@@ -871,31 +964,33 @@ export default function MealPlanScreen() {
                                     return (
                                         <Pressable
                                             key={opt.value}
-                                            onPress={() => setSpiceLevel(opt.value)}
+                                            onPress={() => {
+                                                setSpiceLevel(opt.value);
+                                                setHasUnsavedPrefs(true);
+                                            }}
                                             style={[styles.segmentBtn, {
                                                 borderColor: active ? colors.primary : colors.border,
-                                                backgroundColor: active ? colors.primary : 'transparent'
+                                                backgroundColor: active ? colors.primary : 'transparent',
                                             }]}
                                         >
                                             <Text style={{
                                                 color: active ? '#fff' : colors.text,
                                                 fontSize: 12,
-                                                fontWeight: '600'
+                                                fontWeight: '600',
                                             }}>{opt.label}</Text>
                                         </Pressable>
                                     );
                                 })}
                             </View>
                             <View style={styles.rowBetween}>
-                                <Text style={[styles.prefLabel, {color: colors.text}]}>Repas / semaine
-                                    : {mealCount}</Text>
+                                <Text style={[styles.prefLabel, {color: colors.text}]}>
+                                    Repas / semaine : {mealCount}
+                                </Text>
                                 <View style={styles.rowGap}>
-                                    <Pressable onPress={() => setMealCount((c) => Math.max(1, c - 1))}
-                                               style={styles.iconBtn}>
+                                    <Pressable onPress={() => setMealCount((c) => Math.max(1, c - 1))} style={styles.iconBtn}>
                                         <Ionicons name="remove-circle-outline" size={24} color={colors.text}/>
                                     </Pressable>
-                                    <Pressable onPress={() => setMealCount((c) => Math.min(7, c + 1))}
-                                               style={styles.iconBtn}>
+                                    <Pressable onPress={() => setMealCount((c) => Math.min(7, c + 1))} style={styles.iconBtn}>
                                         <Ionicons name="add-circle-outline" size={24} color={colors.text}/>
                                     </Pressable>
                                 </View>
@@ -920,18 +1015,41 @@ export default function MealPlanScreen() {
                         </Text>
                     </Pressable>
                 ) : (
-                    <Pressable
-                        style={[styles.ctaBtn, {backgroundColor: colors.primary}, (isSavingPrefs || isGenerating || !!activeJobId) && styles.disabled]}
-                        disabled={isSavingPrefs || isGenerating || !!activeJobId}
-                        onPress={() => void handleSaveAndGenerate()}
-                    >
-                        <Ionicons name="sparkles-outline" size={18} color="#fff"/>
-                        <Text style={styles.ctaText}>
-                            {isSavingPrefs || isGenerating || activeJobId
-                                ? (jobStatusText || 'Génération Hermes...')
-                                : 'Sauvegarder & Générer'}
-                        </Text>
-                    </Pressable>
+                    <View style={styles.dualBarRow}>
+                        <Pressable
+                            style={[
+                                styles.secondaryCtaBtn,
+                                {borderColor: colors.primary},
+                                (isSavingPrefs || isBusyGen) && styles.disabled,
+                            ]}
+                            disabled={isSavingPrefs || isBusyGen}
+                            onPress={() => void handleSavePreferences()}
+                        >
+                            {isSavingPrefs ? (
+                                <ActivityIndicator size="small" color={colors.primary}/>
+                            ) : (
+                                <Ionicons name="save-outline" size={18} color={colors.primary}/>
+                            )}
+                            <Text style={[styles.secondaryCtaText, {color: colors.primary}]}>
+                                {isSavingPrefs ? 'Sauvegarde...' : 'Sauvegarder'}
+                            </Text>
+                        </Pressable>
+
+                        <Pressable
+                            style={[
+                                styles.ctaBtn,
+                                {flex: 1.35, backgroundColor: colors.primary},
+                                (isSavingPrefs || isBusyGen) && styles.disabled,
+                            ]}
+                            disabled={isSavingPrefs || isBusyGen}
+                            onPress={() => void handleGeneratePlan()}
+                        >
+                            <Ionicons name="sparkles-outline" size={18} color="#fff"/>
+                            <Text style={styles.ctaText}>
+                                {isBusyGen ? (jobStatusText || 'Génération...') : 'Générer'}
+                            </Text>
+                        </Pressable>
+                    </View>
                 )}
             </View>
 
@@ -947,12 +1065,12 @@ export default function MealPlanScreen() {
                                     onPress={() => setSwapReason(r.key)}
                                     style={[styles.chip, {
                                         borderColor: swapReason === r.key ? colors.primary : colors.border,
-                                        backgroundColor: swapReason === r.key ? `${colors.primary}20` : 'transparent'
+                                        backgroundColor: swapReason === r.key ? `${colors.primary}20` : 'transparent',
                                     }]}
                                 >
                                     <Text style={{
                                         color: swapReason === r.key ? colors.primary : colors.text,
-                                        fontSize: 12
+                                        fontSize: 12,
                                     }}>{r.label}</Text>
                                 </Pressable>
                             ))}
@@ -962,7 +1080,7 @@ export default function MealPlanScreen() {
                                 marginBottom: 12,
                                 color: colors.text,
                                 borderColor: colors.border,
-                                backgroundColor: colors.inputBg ?? colors.background
+                                backgroundColor: colors.inputBg ?? colors.background,
                             }]}
                             placeholder="Précision courte (optionnel)..."
                             placeholderTextColor={colors.subtext}
@@ -970,12 +1088,10 @@ export default function MealPlanScreen() {
                             onChangeText={setSwapNote}
                         />
                         <View style={styles.modalActions}>
-                            <Pressable onPress={() => setSwapTarget(null)}
-                                       style={[styles.cancelBtn, {borderColor: colors.border}]}>
+                            <Pressable onPress={() => setSwapTarget(null)} style={[styles.cancelBtn, {borderColor: colors.border}]}>
                                 <Text style={{color: colors.text, fontWeight: '600'}}>Annuler</Text>
                             </Pressable>
-                            <Pressable onPress={() => void handleSwapConfirm()}
-                                       style={[styles.applyBtn, {backgroundColor: colors.primary}]}>
+                            <Pressable onPress={() => void handleSwapConfirm()} style={[styles.applyBtn, {backgroundColor: colors.primary}]}>
                                 <Text style={{color: '#fff', fontWeight: '700'}}>Remplacer</Text>
                             </Pressable>
                         </View>
@@ -990,8 +1106,9 @@ export default function MealPlanScreen() {
                         <View style={styles.editModalHeader}>
                             <View>
                                 <Text style={[styles.sectionTitle, {color: colors.text}]}>Modifier la recette</Text>
-                                <Text style={[styles.editModalSub, {color: colors.subtext}]}>Ajustement manuel (sans
-                                    appel Hermes)</Text>
+                                <Text style={[styles.editModalSub, {color: colors.subtext}]}>
+                                    Ajustement manuel (sans appel)
+                                </Text>
                             </View>
                             <Pressable onPress={() => setEditTarget(null)} hitSlop={8}>
                                 <Ionicons name="close" size={22} color={colors.subtext}/>
@@ -1004,7 +1121,7 @@ export default function MealPlanScreen() {
                                 style={[styles.input, {
                                     color: colors.text,
                                     borderColor: colors.border,
-                                    backgroundColor: colors.inputBg ?? colors.background
+                                    backgroundColor: colors.inputBg ?? colors.background,
                                 }]}
                                 value={editTitle}
                                 onChangeText={setEditTitle}
@@ -1016,11 +1133,7 @@ export default function MealPlanScreen() {
                                 <Text style={[styles.fieldLabel, {color: colors.text}]}>Lien de la recette</Text>
                                 {editUrl.trim().length > 0 && (
                                     <Pressable onPress={() => setEditUrl('')} hitSlop={6}>
-                                        <Text style={{
-                                            color: colors.primary,
-                                            fontSize: 12,
-                                            fontWeight: '600'
-                                        }}>Effacer</Text>
+                                        <Text style={{color: colors.primary, fontSize: 12, fontWeight: '600'}}>Effacer</Text>
                                     </Pressable>
                                 )}
                             </View>
@@ -1028,7 +1141,7 @@ export default function MealPlanScreen() {
                                 style={[styles.input, {
                                     color: colors.text,
                                     borderColor: colors.border,
-                                    backgroundColor: colors.inputBg ?? colors.background
+                                    backgroundColor: colors.inputBg ?? colors.background,
                                 }]}
                                 placeholder="https://recipes.gaby15103.org/..."
                                 placeholderTextColor={colors.subtext}
@@ -1045,7 +1158,7 @@ export default function MealPlanScreen() {
                                 style={[styles.input, styles.noteInput, {
                                     color: colors.text,
                                     borderColor: colors.border,
-                                    backgroundColor: colors.inputBg ?? colors.background
+                                    backgroundColor: colors.inputBg ?? colors.background,
                                 }]}
                                 placeholder="Substitutions, cuisson, remarques..."
                                 placeholderTextColor={colors.subtext}
@@ -1058,18 +1171,17 @@ export default function MealPlanScreen() {
                         </View>
 
                         <View style={styles.modalActions}>
-                            <Pressable onPress={() => setEditTarget(null)}
-                                       style={[styles.cancelBtn, {borderColor: colors.border}]}>
+                            <Pressable onPress={() => setEditTarget(null)} style={[styles.cancelBtn, {borderColor: colors.border}]}>
                                 <Text style={{color: colors.text, fontWeight: '600'}}>Annuler</Text>
                             </Pressable>
-                            <Pressable onPress={() => void saveRecipeMeta()}
-                                       style={[styles.applyBtn, {backgroundColor: colors.primary}]}>
+                            <Pressable onPress={() => void saveRecipeMeta()} style={[styles.applyBtn, {backgroundColor: colors.primary}]}>
                                 <Text style={{color: '#fff', fontWeight: '700'}}>Enregistrer</Text>
                             </Pressable>
                         </View>
                     </View>
                 </View>
             </Modal>
+
             {/* History Modal */}
             <Modal
                 visible={historyModalOpen}
@@ -1242,7 +1354,7 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
         gap: 6,
-        paddingVertical: 12
+        paddingVertical: 12,
     },
     tabText: {fontSize: 13, fontWeight: '600'},
     errorBanner: {marginHorizontal: 14, marginTop: 10, padding: 10, borderRadius: 8, borderWidth: 1},
@@ -1257,20 +1369,29 @@ const styles = StyleSheet.create({
         paddingHorizontal: 8,
         paddingVertical: 2,
         borderRadius: 999,
-        overflow: 'hidden'
+        overflow: 'hidden',
     },
     cardTitle: {fontSize: 15, fontWeight: '700'},
     cardSub: {fontSize: 12, marginTop: 2},
     noteText: {fontSize: 12, fontStyle: 'italic', marginTop: 4},
-    cardActions: {flexDirection: 'row', alignItems: 'center'},
+    cardActions: {flexDirection: 'row', alignItems: 'center', gap: 2},
     iconBtn: {padding: 6},
+    swapChipBtn: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        paddingHorizontal: 8,
+        paddingVertical: 5,
+        borderRadius: 8,
+        borderWidth: 1,
+    },
     tableWrap: {borderTopWidth: 1, padding: 12, gap: 8},
     tableRow: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
         paddingVertical: 6,
-        borderBottomWidth: StyleSheet.hairlineWidth
+        borderBottomWidth: StyleSheet.hairlineWidth,
     },
     tdName: {flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1},
     tdText: {fontSize: 13, flexShrink: 1},
@@ -1281,7 +1402,6 @@ const styles = StyleSheet.create({
     qtyInput: {width: 58, borderWidth: 1, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 8, fontSize: 13},
     storeToggleMini: {borderWidth: 1, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 9},
     addBtn: {width: 38, height: 38, borderRadius: 8, alignItems: 'center', justifyContent: 'center'},
-    sourceBtn: {flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 4},
     sectionCard: {borderRadius: 12, borderWidth: 1, padding: 14, gap: 6},
     sectionTitle: {fontSize: 15, fontWeight: '700'},
     prefRow: {
@@ -1289,7 +1409,7 @@ const styles = StyleSheet.create({
         justifyContent: 'space-between',
         alignItems: 'center',
         paddingVertical: 7,
-        borderBottomWidth: StyleSheet.hairlineWidth
+        borderBottomWidth: StyleSheet.hairlineWidth,
     },
     prefLabel: {fontSize: 14},
     rowBetween: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 6},
@@ -1302,28 +1422,40 @@ const styles = StyleSheet.create({
         borderWidth: 1,
         borderRadius: 999,
         paddingHorizontal: 10,
-        paddingVertical: 5
+        paddingVertical: 5,
     },
     segmentRow: {flexDirection: 'row', gap: 6, marginTop: 6},
     segmentBtn: {flex: 1, alignItems: 'center', paddingVertical: 8, borderRadius: 8, borderWidth: 1},
     bottomBar: {position: 'absolute', left: 0, right: 0, bottom: 0, padding: 12, borderTopWidth: 1},
+    dualBarRow: {flexDirection: 'row', gap: 8, alignItems: 'center'},
+    secondaryCtaBtn: {
+        flex: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6,
+        paddingVertical: 13,
+        borderRadius: 10,
+        borderWidth: 1.5,
+    },
+    secondaryCtaText: {fontSize: 13, fontWeight: '700'},
     ctaBtn: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
         gap: 8,
         paddingVertical: 13,
-        borderRadius: 10
+        borderRadius: 10,
     },
     ctaText: {color: '#fff', fontSize: 14, fontWeight: '700'},
-    disabled: {opacity: 0.6},
+    disabled: {opacity: 0.55},
     modalOverlay: {flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'center', padding: 18},
     modalCard: {borderRadius: 14, borderWidth: 1, padding: 16},
     editModalHeader: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'flex-start',
-        marginBottom: 16
+        marginBottom: 16,
     },
     editModalSub: {fontSize: 12, marginTop: 2},
     fieldGroup: {marginBottom: 14},
